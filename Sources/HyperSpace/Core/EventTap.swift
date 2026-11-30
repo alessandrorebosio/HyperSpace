@@ -493,8 +493,8 @@ final class EventTap {
         case .overview(let shown):
             Self.onMain(onOverview, shown)
             return true
-        case .postKey(let keyCode, let modifiers, let down):
-            KeyEmitter.post(keyCode: keyCode, flags: modifiers.cgFlags, down: down)
+        case .postKey(let keyCode, let modifiers, let down, let isRepeat):
+            KeyEmitter.post(keyCode: keyCode, flags: modifiers.cgFlags, down: down, isRepeat: isRepeat)
             return true
         }
     }

@@ -114,6 +114,21 @@ import Testing
         }
     }
 
+    /// A file that is not the one the caller read is left alone: its change was made for another.
+    @Test func refusesAFileThatChangedSinceItWasRead() throws {
+        try withConfigFile { url in
+            let text = #"{ "tiling": { "gap": 12 } }"#
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            func gap(_ root: [String: Any]) -> Int? { (root["tiling"] as? [String: Any])?["gap"] as? Int }
+            #expect(throws: ConfigWriter.StaleError.self) {
+                try ConfigWriter.update(url, ifCurrent: { gap($0) == 8 }) { $0["tiling"] = ["gap": 8, "enabled": false] }
+            }
+            #expect(try contents(url) == text)
+            try ConfigWriter.update(url, ifCurrent: { gap($0) == 12 }) { ConfigWriter.edit(&$0, section: "tiling") { $0["enabled"] = false } }
+            #expect(try contents(url).contains("\"enabled\": false"))
+        }
+    }
+
     @Test func refusesAFileWithASyntaxError() throws {
         try withConfigFile { url in
             let broken = #"{ "tiling": { "gap": 4 "#

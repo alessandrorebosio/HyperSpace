@@ -66,10 +66,15 @@ enum ConfigWriter {
         var errorDescription: String? { "config.json cannot be read: check its permissions before changing settings" }
     }
 
+    /// Refusal to write over a file that is no longer as the caller read it (`ifCurrent`).
+    struct StaleError: Error {}
+
     /// Reads `url`, applies `change` and writes the result, unless nothing changed.
     /// Throws `SyntaxError` or `UnreadableError`, without writing, when the file is there but
-    /// does not parse or cannot be read.
-    static func update(_ url: URL = ConfigStore.url, _ change: (inout [String: Any]) -> Void) throws {
+    /// does not parse or cannot be read, and `StaleError` when `isCurrent` says the file just
+    /// read is not the one the caller knows (its change was made for another).
+    static func update(_ url: URL = ConfigStore.url, ifCurrent isCurrent: (([String: Any]) -> Bool)? = nil,
+                       _ change: (inout [String: Any]) -> Void) throws {
         // A linked config (dotfiles) is edited where it lives: an atomic write to the link
         // itself would replace it with a regular file.
         let url = url.resolvingSymlinksInPath().linkTarget
@@ -79,6 +84,7 @@ enum ConfigWriter {
             if current == nil { throw UnreadableError() }
             throw SyntaxError()
         }
+        if let isCurrent, !isCurrent(root) { throw StaleError() }
         change(&root)
         let text = text(for: root)
         // Nothing changed: no write, so no reload of the whole config.

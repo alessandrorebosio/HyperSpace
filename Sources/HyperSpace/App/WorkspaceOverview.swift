@@ -52,9 +52,16 @@ final class WorkspaceOverview {
         wanted = true
         if clickMonitors.isEmpty {
             let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
-            let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.hide() }
+            // Not our own clicks (the one on an empty display's desktop, the `click` action):
+            // switching to an empty workspace with the overview open must not close it.
+            let isOurs = { (event: NSEvent) in
+                event.cgEvent?.getIntegerValueField(.eventSourceUserData) == EventTap.syntheticMarker
+            }
+            let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
+                if !isOurs(event) { self?.hide() }
+            }
             let local = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
-                self?.hide()
+                if !isOurs(event) { self?.hide() }
                 return event
             }
             clickMonitors = [global, local].compactMap { $0 }

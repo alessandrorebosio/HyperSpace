@@ -105,8 +105,12 @@ final class WorkspacesModel: ObservableObject {
     // MARK: - App rules
 
     func addAssignment(_ bundleID: String) {
-        guard !assignments.contains(where: { $0.app == bundleID }), let first = workspaces.first else { return }
-        edit { assignments.append(Assignment(app: bundleID, workspace: first.id, text: first.name)) }
+        guard !assignments.contains(where: { $0.app == bundleID }), !workspaces.isEmpty else { return }
+        // Read inside the edit: a reload that comes first may have replaced the workspaces.
+        edit {
+            guard !assignments.contains(where: { $0.app == bundleID }), let first = workspaces.first else { return }
+            assignments.append(Assignment(app: bundleID, workspace: first.id, text: first.name))
+        }
     }
 
     func setAssignment(_ id: UUID, workspace: UUID) {

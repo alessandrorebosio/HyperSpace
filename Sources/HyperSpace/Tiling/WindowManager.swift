@@ -79,7 +79,16 @@ final class WindowManager {
     var departed: [String: Int] = [:]
     let displayMonitor = DisplayMonitor()
     /// Clicks the desktop of a display with nothing to focus, so macOS makes it the active one.
-    lazy var focusAnchor = FocusAnchor()
+    lazy var focusAnchor: FocusAnchor = {
+        let anchor = FocusAnchor()
+        // The click never went out: the focus is not held on the empty display after all.
+        anchor.onGiveUp = { [weak self] in
+            guard let self, focusState.heldDisplay != nil else { return }
+            focusState.heldDisplay = nil
+            notifyWorkspace()
+        }
+        return anchor
+    }()
     /// Who has the focus and where the user works (see `FocusState`).
     var focusState = FocusState()
     /// The workspace each display showed before the current one.

@@ -205,7 +205,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if !problems.isEmpty { menu.addItem(.separator()) }
 
         let enabled = tilingEnabled
-        let tiling = ClosureMenuItem("Tiling") { [host] in host.setTilingEnabled(!enabled) }
+        let tiling = ClosureMenuItem("Tiling") { [weak self] in
+            // As it is when clicked: a shortcut may have toggled it while the menu was open.
+            guard let self else { return }
+            host.setTilingEnabled(!tilingEnabled)
+        }
         tiling.state = enabled ? .on : .off
         // The words of the Tiling page in Settings.
         let hint = enabled ? Wording.tilingOn : Wording.tilingOff
@@ -220,8 +224,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // Lock and Unlock share one place, so the mouse finds Unlock where it clicked Lock.
         let locked = keyboardLocked
         let left = locked ? host.keyboardUnlocksAt().map { " (\(KeyboardLock.remaining(until: $0)))" } ?? "" : ""
-        let lock = Self.item(locked ? "Unlock Keyboard" + left : "Lock Keyboard", symbol: locked ? "lock.open" : "lock") { [host] in
-            host.setKeyboardLocked(!locked)
+        let lock = Self.item(locked ? "Unlock Keyboard" + left : "Lock Keyboard", symbol: locked ? "lock.open" : "lock") { [weak self] in
+            // As it is when clicked: the lock may have lifted by itself while the menu was open.
+            guard let self else { return }
+            host.setKeyboardLocked(!keyboardLocked)
         }
         // As in Settings: without the event tap a lock would only claim to be on.
         if !locked && permissionMissing {

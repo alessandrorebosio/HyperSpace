@@ -101,7 +101,7 @@ Behaviour:
 
 - **Modifiers only** (e.g. `caps_lock → shift+ctrl+alt`, `hyper`, `meh`): the modifiers stay down while the key is held (autorepeat is ignored). They are added to the flags of all events
   (keys, mouse clicks, the drags between a press and its release, and the scroll wheel), so they work in bindings (`hyper+h`), for ⌃⌥⇧-click and ⌃⌥⇧-drag, and for scrolling with them held. Several carriers held together merge their modifiers.
-- **With a key** (e.g. `right_command → cmd+space`): pressing the key is the same as pressing the combination: a synthetic key event is emitted with the modifiers added to those already held (for key down and key up).
+- **With a key** (e.g. `right_command → cmd+space`): pressing the key is the same as pressing the combination: a synthetic key event is emitted with the modifiers added to those already held (for key down and key up). Held, the key repeats as that combination's own autorepeat, not as new presses.
 - The **same combination shares a single carrier**. At most **8 different combinations**; the ninth gives `too many different combinations (at most 8)`.
 - Needs Accessibility (the tap is required).
 - A key already used elsewhere is avoided as carrier, so binding F13–F20 yourself reduces the carriers available.

@@ -118,8 +118,24 @@ import Testing
         sync.didSave(true, error: "disk full")
         let edited: [String: Any] = ["mouse": ["reverseScroll": false, "buttons": [["button": 3, "action": "none"]]]]
         #expect(sync.fileLoaded(edited, editing: false) == .reload)
+        // A write error is not over because the file parses: the notice stays until the page reloads.
+        #expect(sync.status.problem?.title == "Changes not saved")
         sync.didLoad(edited, false)
         #expect(sync.fileLoaded(edited, editing: false) == .none)
+        // The page shows the file again: no change is waiting to be saved.
+        #expect(sync.status.problem == nil)
+    }
+
+    /// A page that reloads shows the file: the notice of a change not saved goes, the one of a
+    /// file that cannot be read is not about a change and stays.
+    @Test func theFileWinningEndsTheNotice() {
+        let status = SaveStatus()
+        status.set("disk full")
+        status.fileWon()
+        #expect(status.problem == nil)
+        status.setUnreadable()
+        status.fileWon()
+        #expect(status.problem?.title == "Config file cannot be read")
     }
 
     @Test func aSaveThatWorksEndsTheRetries() {
@@ -157,6 +173,49 @@ import Testing
         #expect(!whileEditing && sync.reloadDeferred)
         let afterwards = sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: false) == .reload
         #expect(afterwards)
+    }
+
+    /// An edit starts on a file whose part changed without the app having loaded it yet (no
+    /// reload was skipped): the file is shown first, so the save does not write over it.
+    @Test func anEditCatchesUpWithAFileNotLoadedYet() {
+        var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
+        let read: [String: Any] = ["mouse": ["reverseScroll": true]]
+        sync.didLoad(read)
+        #expect(!sync.reloadDeferred)
+        #expect(sync.takeDeferredReload(from: read) == nil)
+        // Another section changed: not this model's business.
+        #expect(sync.takeDeferredReload(from: ["mouse": ["reverseScroll": true], "tiling": ["gap": 4]]) == nil)
+        // A file that does not parse changes nothing on the page.
+        #expect(sync.takeDeferredReload(from: nil) == nil)
+        let edited: [String: Any] = ["mouse": ["reverseScroll": false]]
+        #expect(sync.takeDeferredReload(from: edited) != nil)
+        // Still differs until the model has shown it.
+        #expect(sync.takeDeferredReload(from: edited) != nil)
+        sync.didLoad(edited)
+        #expect(sync.takeDeferredReload(from: edited) == nil)
+    }
+
+    /// A reload skipped while editing is taken when the edit ends, and only once.
+    @Test func aSkippedReloadIsTakenOnce() {
+        var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
+        sync.didLoad(["mouse": ["reverseScroll": true]])
+        let edited: [String: Any] = ["mouse": ["reverseScroll": false]]
+        _ = sync.fileLoaded(edited, editing: true)
+        #expect(sync.reloadDeferred)
+        #expect(sync.takeDeferredReload(from: edited) != nil)
+        #expect(!sync.reloadDeferred)
+    }
+
+    /// A save that finds the model's part of the file changed writes nothing and records
+    /// nothing: the file still counts as changed, and is shown at the next load.
+    @Test func aSaveOverAChangedFileLeavesItToBeLoaded() {
+        var sync = FileSync<Bool>(SyncedSlice(sections: "mouse"))
+        sync.didLoad(["mouse": ["reverseScroll": true]], true)
+        sync.didFindFileChanged()
+        #expect(sync.reloadDeferred)
+        #expect(sync.loaded == true)
+        #expect(sync.status.problem == nil)
+        #expect(sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: false) == .reload)
     }
 
     /// A syntax error reported earlier goes once the file parses again; other errors stay.

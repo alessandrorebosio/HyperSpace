@@ -30,6 +30,8 @@ final class TilingOptionsModel: ObservableObject {
     private let spacingSave = Debouncer(delay: 0.6)
     /// A slider is being dragged: saved on release.
     private var sliderHeld = false
+    /// The sliders moved since the last save: only their values are put back after a reload.
+    private var adjusted: Set<ReferenceWritableKeyPath<TilingOptionsModel, Int>> = []
 
     var values: Values {
         Values(enabled: enabled, layout: layout, gap: gap, padding: padding, accordionPadding: accordionPadding,
@@ -47,6 +49,7 @@ final class TilingOptionsModel: ObservableObject {
     /// A save is about to write the values shown: no later one is needed.
     func prepareToSave() {
         spacingSave.cancel()
+        adjusted = []
     }
 
     private func edit(_ change: () -> Void) {
@@ -70,6 +73,7 @@ final class TilingOptionsModel: ObservableObject {
     private func setSpacing(_ value: Int, _ property: ReferenceWritableKeyPath<TilingOptionsModel, Int>) {
         guard self[keyPath: property] != value else { return }
         self[keyPath: property] = value
+        adjusted.insert(property)
         if !sliderHeld { spacingSave.schedule { [weak self] in self?.commitSpacing() } }
     }
 
@@ -84,13 +88,13 @@ final class TilingOptionsModel: ObservableObject {
         }
     }
 
-    private func commitSpacing() {
-        // The values shown, put back after a reload that was waiting for the slider.
-        let shown = (gap: self.gap, padding: self.padding, accordion: self.accordionPadding)
+    /// Saves the sliders moved (also when the window closes with a change still waiting).
+    func commitSpacing() {
+        // Their values, put back after a reload that was waiting for the slider; the other
+        // sliders show what the file holds now.
+        let shown = adjusted.map { (property: $0, value: self[keyPath: $0]) }
         edit {
-            gap = shown.gap
-            padding = shown.padding
-            accordionPadding = shown.accordion
+            for slider in shown { self[keyPath: slider.property] = slider.value }
         }
     }
 

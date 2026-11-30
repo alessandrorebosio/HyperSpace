@@ -11,6 +11,9 @@ import AppKit
 final class FocusAnchor {
     /// Whether the focus is held on an empty display (until `dismiss`).
     private(set) var shown = false
+    /// Called when the click could not be made (a window stayed in the way, a button stayed
+    /// held): nothing holds the focus there, and `shown` is false again.
+    var onGiveUp: (() -> Void)?
     /// Where the click goes, in AX (top-left) coordinates.
     private var point = CGPoint.zero
 
@@ -37,7 +40,14 @@ final class FocusAnchor {
 
     /// Clicks once the point is free, looking again after each of `delays` while it is not.
     private func tryClick(_ request: Int, after delays: ArraySlice<TimeInterval>) {
-        guard let delay = delays.first else { return }
+        guard let delay = delays.first else {
+            // Never clicked: the keyboard is still in the window left behind. Saying the focus
+            // is held here would make every later request for this display do nothing.
+            log.debug("empty display: no click after \(Self.clickDelays.count) tries, giving up")
+            shown = false
+            onGiveUp?()
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, shown, request == self.request, !click() else { return }
             tryClick(request, after: delays.dropFirst())

@@ -42,13 +42,21 @@ final class DisplayMonitor {
     private func poll(now: Date = Date()) {
         let displays = Self.onlineDisplays()
         let dark = Set(displays.filter(Self.showsNothing))
-        darkSince = darkSince.filter { dark.contains($0.key) }
-        for id in dark where darkSince[id] == nil { darkSince[id] = now }
+        darkSince = Self.darkTimes(previous: darkSince, dark: dark, displays: displays, now: now)
         let absent = Self.absentDisplays(previous: absent, displays: displays, darkSince: darkSince, now: now)
         guard absent != self.absent else { return }
         log.info("displays left out: \(absent.sorted(), privacy: .public)")
         self.absent = absent
         onChange?()
+    }
+
+    /// Since when each of the `dark` displays counts as dark: since it was first seen so, but
+    /// from `now` while every display is dark (the Mac asleep, the lid closed). That time is
+    /// not a display gone: one that wakes a moment after the others gets its whole grace.
+    static func darkTimes(previous: [CGDirectDisplayID: Date], dark: Set<CGDirectDisplayID>,
+                          displays: [CGDirectDisplayID], now: Date) -> [CGDirectDisplayID: Date] {
+        let allDark = !displays.isEmpty && dark.count == displays.count
+        return Dictionary(uniqueKeysWithValues: dark.map { ($0, allDark ? now : previous[$0] ?? now) })
     }
 
     /// The displays to leave out, given those left out so far (`previous`) and since when each

@@ -13,9 +13,10 @@ enum KeyEmitter {
     }
 
     /// Safe to call from the event tap thread.
-    static func post(keyCode: UInt16, flags: CGEventFlags, down: Bool) {
+    static func post(keyCode: UInt16, flags: CGEventFlags, down: Bool, isRepeat: Bool = false) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { return }
         event.flags = flags
+        if isRepeat { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
         event.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
         event.post(tap: .cghidEventTap)
     }

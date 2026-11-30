@@ -10,6 +10,9 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         var to: String
         /// `KeyboardTarget.allText`, `.builtInText`, `.externalText` or a product name.
         var keyboard: String
+        /// The keyboard as the file writes it when that is another spelling of `keyboard`
+        /// ("Built-in", "ALL", ""): written back as it was until the keyboard is chosen here.
+        var keyboardText: String?
 
         var isComplete: Bool { !from.isEmpty && !to.isEmpty }
 
@@ -122,7 +125,19 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     }
 
     func setKeyboard(_ keyboard: String, for id: UUID) {
-        edit { rules.update(id: id) { $0.keyboard = keyboard } }
+        edit { rules.update(id: id) { $0.keyboard = keyboard; $0.keyboardText = nil } }
+    }
+
+    /// A rule's keyboard as the page holds it: the generic targets under their one config text,
+    /// however the file spells them (the config reads "Built-in", "internal" and "ALL" too), a
+    /// product name as written.
+    static func keyboardOption(_ text: String?) -> String {
+        switch KeyboardTarget(text) {
+        case .all: return KeyboardTarget.allText
+        case .builtIn: return KeyboardTarget.builtInText
+        case .external: return KeyboardTarget.externalText
+        case .product(let name): return name
+        }
     }
 
     /// Keyboard choices for a rule: the generic targets, every connected keyboard,
@@ -144,9 +159,19 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     /// Explains why a rule will not do what it seems to, if anything.
     func warning(for rule: Rule) -> String? {
-        guard rule.isComplete else { return nil }
-        let duplicate = rules.contains { $0.id != rule.id && $0.isComplete && $0.from == rule.from && $0.keyboard == rule.keyboard }
-        return duplicate ? "Another remap uses the same key on the same keyboards" : nil
+        Self.isDuplicate(rule, in: rules) ? "Another remap uses the same key on the same keyboards" : nil
+    }
+
+    /// Whether another complete rule remaps the same key on the same keyboards as `rule`. Keys
+    /// compare by meaning, as the config reads them ("esc" is "escape"); a name it does not
+    /// know compares as text.
+    static func isDuplicate(_ rule: Rule, in rules: [Rule]) -> Bool {
+        func source(_ rule: Rule) -> String {
+            KeyCodes.lookup(rule.from).map { String($0.hidUsage) } ?? rule.from
+        }
+        guard rule.isComplete else { return false }
+        let key = source(rule)
+        return rules.contains { $0.id != rule.id && $0.isComplete && $0.keyboard == rule.keyboard && source($0) == key }
     }
 
     // MARK: - Key capture
@@ -256,7 +281,8 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         }
         // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
         var loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
-            Rule(from: $0.from, to: $0.to, keyboard: $0.keyboard ?? KeyboardTarget.allText)
+            let option = Self.keyboardOption($0.keyboard)
+            return Rule(from: $0.from, to: $0.to, keyboard: option, keyboardText: $0.keyboard == option ? nil : $0.keyboard)
         }
         let ids = reusedIDs(for: loaded.map(\.key), from: rules.map { ($0.key, $0.id) })
         for index in loaded.indices { loaded[index].id = ids[index] }
@@ -273,7 +299,11 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     private var remapEntries: [[String: Any]] {
         rules.filter(\.isComplete).map { rule in
             var entry: [String: Any] = ["from": rule.from, "to": rule.to]
-            if rule.keyboard != KeyboardTarget.allText { entry["keyboard"] = rule.keyboard }
+            if let text = rule.keyboardText {
+                entry["keyboard"] = text
+            } else if rule.keyboard != KeyboardTarget.allText {
+                entry["keyboard"] = rule.keyboard
+            }
             return entry
         }
     }

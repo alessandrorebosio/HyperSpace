@@ -28,15 +28,25 @@ struct SyncedSlice {
 }
 
 extension ConfigWriter {
-    /// `save`, also handing back the whole file as written, for `SyncedSlice.record`.
-    static func save(recording slice: inout SyncedSlice, _ change: (inout [String: Any]) -> Void) -> String? {
+    /// `save`, also handing back the whole file as written, for `SyncedSlice.record`. Throws
+    /// `StaleError`, writing nothing, when the slice's part of the file is no longer as the
+    /// slice recorded it: the change was made on values the file has replaced, and recording
+    /// what is written would take that part of the file for seen.
+    static func save(recording slice: inout SyncedSlice, _ change: (inout [String: Any]) -> Void) throws -> String? {
         var written: [String: Any]?
-        let error = save { root in
-            change(&root)
-            written = root
+        let seen = slice
+        do {
+            try update(ConfigStore.url, ifCurrent: { !seen.changed(in: $0) }) { root in
+                change(&root)
+                written = root
+            }
+        } catch let error as StaleError {
+            throw error
+        } catch {
+            return error.localizedDescription
         }
-        if error == nil, let written { slice.record(written) }
-        return error
+        if let written { slice.record(written) }
+        return nil
     }
 
     /// Changes one top-level object of `root`, like `edit`, but a section that is missing and
@@ -84,6 +94,12 @@ final class SaveStatus: ObservableObject {
     func fileIsValid() {
         if error == ConfigWriter.SyntaxError.message || error == Self.unreadableMessage { problem = nil }
     }
+
+    /// The page shows the file again (it changed elsewhere after a save failed, and won): no
+    /// change is waiting to be saved any more, whatever kept it from being written.
+    func fileWon() {
+        if problem?.unsavedChange == true { problem = nil }
+    }
 }
 
 /// What a model does when the app has loaded the file.
@@ -125,6 +141,7 @@ struct FileSync<Snapshot> {
         loaded = snapshot
         reloadDeferred = false
         unsaved = false
+        status.fileWon()
     }
 
     /// The app loaded the file (it parses): what the model should do. A reload does not happen
@@ -142,22 +159,35 @@ struct FileSync<Snapshot> {
         return .reload
     }
 
-    /// An edit ends, or a save is about to start: the file to show first, if a reload was
-    /// skipped meanwhile and the model's part still differs from it.
-    mutating func takeDeferredReload() -> [String: Any]? {
-        guard reloadDeferred else { return nil }
+    /// An edit ends, or a save is about to start: the file to show first (`file`, as it is
+    /// now; nil when it does not parse), if the model's part differs from it. Not only after a
+    /// reload was skipped: a file changed a moment ago has not been loaded by the app yet, and
+    /// the save would write the page's lists over it.
+    mutating func takeDeferredReload(from file: [String: Any]? = ConfigWriter.readIfValid()) -> [String: Any]? {
         reloadDeferred = false
-        guard let root = ConfigWriter.readIfValid(), slice.changed(in: root) else { return nil }
+        guard let root = file, slice.changed(in: root) else { return nil }
         return root
     }
 
     /// Applies `change` to the file; once written, `snapshot` is what was saved. The error
-    /// goes to `status`, and is returned.
+    /// goes to `status`, and is returned. A file whose part changed since the model read it is
+    /// left as it is (`didFindFileChanged`).
     @discardableResult
     mutating func save(_ snapshot: Snapshot, _ change: (inout [String: Any]) -> Void) -> String? {
-        let error = ConfigWriter.save(recording: &slice, change)
-        didSave(snapshot, error: error)
-        return error
+        do {
+            let error = try ConfigWriter.save(recording: &slice, change)
+            didSave(snapshot, error: error)
+            return error
+        } catch {
+            didFindFileChanged()
+            return nil
+        }
+    }
+
+    /// A save found the model's part of the file changed and wrote nothing: the file is shown
+    /// at the next load or edit, whichever comes first, and wins over what the page held.
+    mutating func didFindFileChanged() {
+        reloadDeferred = true
     }
 
     /// The outcome of a save of `snapshot`: written (`error` nil), or not.
@@ -216,7 +246,8 @@ extension FileBackedModel {
         if let root = sync.takeDeferredReload() { load(root) }
     }
 
-    /// A change made on the page: a reload skipped while editing comes first, so the save that
+    /// A change made on the page: the file comes first when the model's part of it changed (a
+    /// reload skipped while editing, or a change the app has not loaded yet), so the save that
     /// follows writes the file's latest values with the change.
     func edit(_ change: () -> Void) {
         applyDeferredReload()

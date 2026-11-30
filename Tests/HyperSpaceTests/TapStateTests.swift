@@ -152,9 +152,18 @@ private final class Tap {
         let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
         let space = UInt16(code("space"))
         #expect(tap.key(code: carrierCode, modifiers: [.shift], down: true, isRepeat: false)
-                == .postKey(keyCode: space, modifiers: [.cmd, .shift], down: true))
+                == .postKey(keyCode: space, modifiers: [.cmd, .shift], down: true, isRepeat: false))
         #expect(tap.key(code: carrierCode, modifiers: [], down: false, isRepeat: false)
-                == .postKey(keyCode: space, modifiers: .cmd, down: false))
+                == .postKey(keyCode: space, modifiers: .cmd, down: false, isRepeat: false))
+    }
+
+    @Test func comboCarrierHeldRepeatsItsKeyAsAutorepeat() throws {
+        let tap = try state(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "cmd+space" } ] } }"#)
+        let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
+        let space = UInt16(code("space"))
+        // Not a new press each time: an app toggling on ⌘Space would flap.
+        #expect(tap.key(code: carrierCode, modifiers: [], down: true, isRepeat: true)
+                == .postKey(keyCode: space, modifiers: .cmd, down: true, isRepeat: true))
     }
 
     @Test func buttonsRunAndSwallowTheirRelease() throws {
