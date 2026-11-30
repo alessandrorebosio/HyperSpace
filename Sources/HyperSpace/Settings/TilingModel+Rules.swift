@@ -135,8 +135,8 @@ extension TilingModel {
         }
         var lastScratchpad: [String: Int] = [:]
         for (index, binding) in bindings.enumerated() {
-            let text = action(binding)
-            if text.hasPrefix(togglePrefix) || text.hasPrefix(tilePrefix) { lastScratchpad[text] = index }
+            guard let target = scratchpadTarget(of: action(binding)) else { continue }
+            lastScratchpad[(target.toggle ? togglePrefix : tilePrefix) + target.bundleID] = index
         }
         shown.formUnion(lastScratchpad.values)
         return bindings.indices.filter { !shown.contains($0) }.compactMap { bindings[$0]["keys"] as? String }
@@ -190,9 +190,7 @@ extension TilingModel {
         var pads: [ScratchpadApp] = []
         for binding in bindings {
             guard let action = binding["action"] as? String, let keys = binding["keys"] as? String else { continue }
-            let toggle = action.hasPrefix(togglePrefix)
-            guard toggle || action.hasPrefix(tilePrefix) else { continue }
-            let bundleID = String(action.dropFirst((toggle ? togglePrefix : tilePrefix).count))
+            guard let (bundleID, toggle) = scratchpadTarget(of: action) else { continue }
             let index = pads.firstIndex { $0.bundleID == bundleID } ?? {
                 pads.append(ScratchpadApp(bundleID: bundleID))
                 return pads.count - 1
@@ -202,22 +200,28 @@ extension TilingModel {
         return pads
     }
 
-    /// `bindings` with the `desired` keys of each action. Each action's last binding (the one
-    /// the page shows) is edited in place, or removed when its keys are empty; an action with
-    /// no binding gets one at the end; other bindings, even more for the same action, stay where
-    /// they are. Scratchpad bindings not in `scratchpadActions` (an app taken off the list) go.
+    /// `bindings` with the `desired` keys of each action the pages show, where they differ from
+    /// the ones loaded (`old`; nil: every one counts): a shortcut never changed here stays as
+    /// the file has it now. Each changed action's last binding (the one the page shows) is
+    /// edited in place, or removed when its keys are empty; an action with no binding gets one
+    /// at the end; other bindings, even more for the same action, stay where they are. An
+    /// action loaded and no longer shown (a scratchpad app taken off the list) loses every
+    /// binding it has.
     static func mergedBindings(_ bindings: [[String: Any]], desired: [(action: String, keys: String)],
-                               scratchpadActions: Set<String>) -> [[String: Any]] {
+                               since old: [(action: String, keys: String)]?) -> [[String: Any]] {
         func actionText(_ binding: [String: Any]) -> String { binding["action"] as? String ?? "" }
         func sameAction(_ binding: [String: Any], _ action: String) -> Bool { Self.sameAction(actionText(binding), action) }
+        var loaded: [String: String] = [:]
+        for entry in old ?? [] { loaded[entry.action] = entry.keys }
+        let shown = Set(desired.map(\.action))
+        let removed = loaded.keys.filter { !shown.contains($0) }
         var bindings = bindings
-        bindings.removeAll {
-            let action = actionText($0)
-            return (action.hasPrefix(togglePrefix) || action.hasPrefix(tilePrefix)) && !scratchpadActions.contains(action)
+        if !removed.isEmpty {
+            bindings.removeAll { binding in removed.contains { sameAction(binding, $0) } }
         }
         var cleared = Set<Int>()
         var added: [[String: Any]] = []
-        for entry in desired {
+        for entry in desired where old == nil || loaded[entry.action] != entry.keys {
             if let index = bindings.lastIndex(where: { sameAction($0, entry.action) }) {
                 if entry.keys.isEmpty {
                     cleared.insert(index)

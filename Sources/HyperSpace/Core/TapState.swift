@@ -17,7 +17,8 @@ struct TapState {
         /// Drop it and show (true) or hide the workspace overview.
         case overview(Bool)
         /// Drop it and post this key with these modifiers instead (a combination's carrier).
-        case postKey(keyCode: UInt16, modifiers: Modifiers, down: Bool)
+        /// `isRepeat`: the carrier's autorepeat, posted as the key's own.
+        case postKey(keyCode: UInt16, modifiers: Modifiers, down: Bool, isRepeat: Bool)
     }
 
     /// In `pressedActions`: the key is not held by a binding.
@@ -91,7 +92,7 @@ struct TapState {
         guard (0..<TapConfig.keyCodeCount).contains(code) else { return .pass }
 
         let carrierIndex = Int(config.carrierTable[code])
-        if carrierIndex >= 0 { return carrier(carrierIndex, modifiers: modifiers, down: down) }
+        if carrierIndex >= 0 { return carrier(carrierIndex, modifiers: modifiers, down: down, isRepeat: isRepeat) }
         let pressed = pressedActions[code]
         if !down {
             guard pressed != Self.notPressed else { return .pass }
@@ -130,10 +131,12 @@ struct TapState {
 
     /// A carrier key stands for a combination: modifier-only combinations are held
     /// while it is down; combinations with a key press that key with the modifiers.
-    private mutating func carrier(_ index: Int, modifiers: Modifiers, down: Bool) -> Decision {
+    private mutating func carrier(_ index: Int, modifiers: Modifiers, down: Bool, isRepeat: Bool) -> Decision {
         let carrier = config.carriers[index]
         if let keyCode = carrier.keyCode {
-            return .postKey(keyCode: keyCode, modifiers: modifiers.union(carrier.modifiers), down: down)
+            // Held, the carrier repeats: said so on the key posted, or an app would take each
+            // repeat for a new press (a toggle such as ⌘Space would flap).
+            return .postKey(keyCode: keyCode, modifiers: modifiers.union(carrier.modifiers), down: down, isRepeat: down && isRepeat)
         }
         guard carrierDown[index] != down else { return .swallow } // autorepeat
         carrierDown[index] = down

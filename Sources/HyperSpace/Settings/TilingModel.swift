@@ -126,6 +126,16 @@ final class TilingModel: FileBackedModel {
     static let togglePrefix = "scratchpad "
     static let tilePrefix = "move-to-scratchpad "
 
+    /// The app an action text shows or hides in the scratchpad (`toggle`), or moves into the
+    /// tiling and back, as the config reads it: "Scratchpad  com.apple.Notes" is one too.
+    static func scratchpadTarget(of action: String) -> (bundleID: String, toggle: Bool)? {
+        switch try? Action.parse(action) {
+        case .scratchpad(let app?): return (app, true)
+        case .moveToScratchpad(let app?): return (app, false)
+        default: return nil
+        }
+    }
+
     /// The slider ranges (the config accepts the same ones).
     static let spacingRange = Int(TilingConfig.spacingRange.lowerBound)...Int(TilingConfig.spacingRange.upperBound)
     static let accordionRange = Int(TilingConfig.accordionPaddingRange.lowerBound)...Int(TilingConfig.accordionPaddingRange.upperBound)
@@ -158,6 +168,9 @@ final class TilingModel: FileBackedModel {
         /// The workspaces and the app rules, in the file's form.
         var workspaces: [[String: Any]]
         var assign: [[String: Any]]
+        /// The shortcuts the pages show, in page order: only the ones changed since are merged
+        /// into `keyboard.bindings`.
+        var bindings: [(action: String, keys: String)]
     }
 
     /// The tiling section and the bindings.
@@ -199,7 +212,8 @@ final class TilingModel: FileBackedModel {
         stopCapture()
         if workspaces.isRenaming || options.isAdjusting {
             options.releaseSlider()
-            edit {}
+            // Not a bare `edit {}`: a reload that comes first would undo the slider just moved.
+            options.commitSpacing()
         }
     }
 
@@ -271,7 +285,18 @@ final class TilingModel: FileBackedModel {
     private var snapshot: Snapshot {
         Snapshot(options: options.values, floating: rules.floating, floatingWindows: rules.floatingWindows,
                  workspaces: Self.workspaceEntries(workspaces.workspaces),
-                 assign: Self.assignEntries(workspaces.assignments, workspaces: workspaces.workspaces))
+                 assign: Self.assignEntries(workspaces.assignments, workspaces: workspaces.workspaces),
+                 bindings: shownBindings)
+    }
+
+    /// The window shortcuts and the scratchpad apps' shortcuts as the pages show them.
+    private var shownBindings: [(action: String, keys: String)] {
+        var shown: [(action: String, keys: String)] = shortcuts.shortcuts.map { (action: $0.action, keys: $0.keys) }
+        for pad in rules.scratchpadApps {
+            shown.append((action: pad.toggleAction, keys: pad.toggleKeys))
+            shown.append((action: pad.tileAction, keys: pad.tileKeys))
+        }
+        return shown
     }
 
     func save() {
@@ -282,7 +307,11 @@ final class TilingModel: FileBackedModel {
         let current = snapshot
         sync.save(current) { root in
             ConfigWriter.amend(&root, section: "tiling") { Self.write(current, to: &$0, since: old) }
-            ConfigWriter.amend(&root, section: "keyboard", saveBindings)
+            ConfigWriter.amend(&root, section: "keyboard") { keyboard in
+                let bindings = Self.mergedBindings(keyboard["bindings"] as? [[String: Any]] ?? [],
+                                                   desired: current.bindings, since: old?.bindings)
+                keyboard["bindings"] = bindings.isEmpty ? nil : bindings
+            }
         }
     }
 
@@ -302,19 +331,6 @@ final class TilingModel: FileBackedModel {
         tiling.writeList("floatingWindows", entries(new.floatingWindows), since: old.map { entries($0.floatingWindows) })
         tiling.writeList("assign", new.assign, since: old?.assign)
         tiling.writeList("workspaces", new.workspaces, since: old?.workspaces)
-    }
-
-    /// The window shortcuts and the scratchpad apps' shortcuts, in `keyboard.bindings`: merged
-    /// into the bindings the file holds now, so the ones no page shows stay as they are.
-    private func saveBindings(_ keyboard: inout [String: Any]) {
-        var desired: [(action: String, keys: String)] = shortcuts.shortcuts.map { (action: $0.action, keys: $0.keys) }
-        for pad in rules.scratchpadApps {
-            desired.append((action: pad.toggleAction, keys: pad.toggleKeys))
-            desired.append((action: pad.tileAction, keys: pad.tileKeys))
-        }
-        let bindings = Self.mergedBindings(keyboard["bindings"] as? [[String: Any]] ?? [], desired: desired,
-                                           scratchpadActions: Set(rules.scratchpadApps.flatMap { [$0.toggleAction, $0.tileAction] }))
-        keyboard["bindings"] = bindings.isEmpty ? nil : bindings
     }
 }
 

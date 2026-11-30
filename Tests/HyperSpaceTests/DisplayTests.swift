@@ -205,4 +205,15 @@ import Testing
         #expect(DisplayMonitor.absentDisplays(previous: [], displays: [1, 2], darkSince: [1: long, 2: long], now: now).isEmpty)
         #expect(DisplayMonitor.absentDisplays(previous: [2], displays: [1, 2], darkSince: [1: long, 2: long], now: now) == [2])
     }
+
+    @Test func graceStartsOverAfterEveryDisplayWasDark() {
+        let long = now - DisplayMonitor.grace * 2
+        // One dark among lit ones keeps its time; a new one starts now; one lit again is dropped.
+        #expect(DisplayMonitor.darkTimes(previous: [2: long, 3: long], dark: [2, 4], displays: [1, 2, 3, 4], now: now) == [2: long, 4: now])
+        // The Mac asleep: that time does not count against a display that wakes after the others.
+        let asleep = DisplayMonitor.darkTimes(previous: [1: long, 2: long], dark: [1, 2], displays: [1, 2], now: now)
+        #expect(asleep == [1: now, 2: now])
+        let woken = DisplayMonitor.darkTimes(previous: asleep, dark: [2], displays: [1, 2], now: now + 5)
+        #expect(DisplayMonitor.absentDisplays(previous: [], displays: [1, 2], darkSince: woken, now: now + 5).isEmpty)
+    }
 }

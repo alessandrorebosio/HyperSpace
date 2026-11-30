@@ -18,7 +18,7 @@ import Testing
             ["keys": "hyper+t", "action": "launch Terminal"],
             ["keys": "hyper+y", "action": "focus left"],
         ]
-        let merged = TilingModel.mergedBindings(bindings, desired: [("focus left", "hyper+j")], scratchpadActions: [])
+        let merged = TilingModel.mergedBindings(bindings, desired: [("focus left", "hyper+j")], since: nil)
         #expect(pairs(merged) == ["hyper+h=focus left", "hyper+t=launch Terminal", "hyper+j=focus left"])
     }
 
@@ -26,7 +26,7 @@ import Testing
     @Test func clearsAndAdds() {
         let bindings: [[String: Any]] = [["keys": "hyper+f", "action": "float"], ["keys": "hyper+r", "action": "retile"]]
         let merged = TilingModel.mergedBindings(bindings, desired: [("float", ""), ("accordion", "hyper+a"), ("swap up", "")],
-                                                scratchpadActions: [])
+                                                since: nil)
         #expect(pairs(merged) == ["hyper+r=retile", "hyper+a=accordion"])
     }
 
@@ -37,9 +37,59 @@ import Testing
             ["keys": "hyper+2", "action": "move-to-scratchpad com.apple.Notes"],
             ["keys": "hyper+3", "action": "scratchpad com.apple.Terminal"],
         ]
-        let merged = TilingModel.mergedBindings(bindings, desired: [],
-                                                scratchpadActions: ["scratchpad com.apple.Terminal"])
+        let loaded = [("scratchpad com.apple.Notes", "hyper+1"), ("move-to-scratchpad com.apple.Notes", "hyper+2"),
+                      ("scratchpad com.apple.Terminal", "hyper+3")]
+        let merged = TilingModel.mergedBindings(bindings, desired: [("scratchpad com.apple.Terminal", "hyper+3")], since: loaded)
         #expect(pairs(merged) == ["hyper+3=scratchpad com.apple.Terminal"])
+    }
+
+    /// Only a shortcut changed on the pages since the load is written: one the file changed
+    /// meanwhile, and the scratchpad bindings of an app the pages never showed, stay as the
+    /// file has them.
+    @Test func mergesOnlyWhatChangedSinceTheLoad() {
+        let loaded = [("focus left", "hyper+h"), ("float", "hyper+f"), ("accordion", "")]
+        // The file since then: "focus left" has other keys, an app got a scratchpad shortcut.
+        let bindings: [[String: Any]] = [
+            ["keys": "hyper+y", "action": "focus left"],
+            ["keys": "hyper+f", "action": "float"],
+            ["keys": "hyper+n", "action": "scratchpad com.apple.Notes"],
+        ]
+        let untouched = TilingModel.mergedBindings(bindings, desired: loaded, since: loaded)
+        #expect(pairs(untouched) == pairs(bindings))
+        let desired = [("focus left", "hyper+h"), ("float", ""), ("accordion", "hyper+a")]
+        let merged = TilingModel.mergedBindings(bindings, desired: desired, since: loaded)
+        #expect(pairs(merged) == ["hyper+y=focus left", "hyper+n=scratchpad com.apple.Notes", "hyper+a=accordion"])
+    }
+
+    /// A scratchpad app added on the page (not among the loaded ones) gets its binding.
+    @Test func addsAScratchpadAppNotLoaded() {
+        let merged = TilingModel.mergedBindings([], desired: [("scratchpad com.apple.Notes", "hyper+n"), ("move-to-scratchpad com.apple.Notes", "")],
+                                                since: [("float", "")])
+        #expect(pairs(merged) == ["hyper+n=scratchpad com.apple.Notes"])
+    }
+
+    /// Scratchpad bindings are told by what the action means, as the config reads it, not by
+    /// how it is spelled; the general "move-to-scratchpad" (no app) is not an app's.
+    @Test func readsScratchpadAppsHoweverSpelled() {
+        #expect(TilingModel.scratchpadTarget(of: "Scratchpad  com.apple.Notes")?.bundleID == "com.apple.Notes")
+        #expect(TilingModel.scratchpadTarget(of: "Scratchpad  com.apple.Notes")?.toggle == true)
+        #expect(TilingModel.scratchpadTarget(of: "MOVE-TO-SCRATCHPAD com.apple.Notes")?.toggle == false)
+        #expect(TilingModel.scratchpadTarget(of: "move-to-scratchpad") == nil)
+        #expect(TilingModel.scratchpadTarget(of: "scratchpad") == nil)
+        #expect(TilingModel.scratchpadTarget(of: "focus left") == nil)
+        let bindings: [[String: Any]] = [
+            ["keys": "hyper+m", "action": "Scratchpad com.apple.Notes"],
+            ["keys": "hyper+n", "action": "move-to-scratchpad  com.apple.Notes"],
+            ["keys": "hyper+s", "action": "move-to-scratchpad"],
+        ]
+        let pads = TilingModel.scratchpadApps(from: bindings)
+        #expect(pads.map(\.bundleID) == ["com.apple.Notes"])
+        #expect(pads.first?.toggleKeys == "hyper+m" && pads.first?.tileKeys == "hyper+n")
+        // Both are on the Window Rules page, the third on Shortcuts: none is an "other" binding.
+        #expect(TilingModel.otherBindingKeys(bindings).isEmpty)
+        // The app taken off the list: its bindings go, however they are spelled.
+        let loaded = [("scratchpad com.apple.Notes", "hyper+m"), ("move-to-scratchpad com.apple.Notes", "hyper+n")]
+        #expect(pairs(TilingModel.mergedBindings(bindings, desired: [], since: loaded)) == ["hyper+s=move-to-scratchpad"])
     }
 
     /// Scratchpad apps in order of first appearance, the last binding of each action winning.
@@ -122,7 +172,7 @@ import Testing
 
     @Test func aHandWrittenSpellingIsEditedInPlace() {
         let bindings: [[String: Any]] = [["keys": "hyper+h", "action": "Focus Left"]]
-        let merged = TilingModel.mergedBindings(bindings, desired: [("focus left", "hyper+j")], scratchpadActions: [])
+        let merged = TilingModel.mergedBindings(bindings, desired: [("focus left", "hyper+j")], since: [("focus left", "hyper+h")])
         #expect(merged.count == 1)
         #expect(merged.first?["keys"] as? String == "hyper+j")
     }
@@ -217,6 +267,32 @@ import Testing
         #expect(!MouseModel.isDuplicate(invalid, in: [plain, invalid]))
         let again = MouseModel.Rule(button: 3, modifiers: [], action: "key cmd+c")
         #expect(MouseModel.isDuplicate(plain, in: [plain, invalid, again]))
+    }
+
+    /// Remaps are duplicates by what the config reads: a key under another of its names, a
+    /// generic keyboard however it is spelled.
+    @Test func remapsCompareByMeaning() {
+        typealias Rule = KeyboardModel.Rule
+        #expect(KeyboardModel.keyboardOption(nil) == KeyboardTarget.allText)
+        #expect(KeyboardModel.keyboardOption("") == KeyboardTarget.allText)
+        #expect(KeyboardModel.keyboardOption("ALL") == KeyboardTarget.allText)
+        #expect(KeyboardModel.keyboardOption("Built-in") == KeyboardTarget.builtInText)
+        #expect(KeyboardModel.keyboardOption("internal") == KeyboardTarget.builtInText)
+        #expect(KeyboardModel.keyboardOption("External") == KeyboardTarget.externalText)
+        #expect(KeyboardModel.keyboardOption("Magic Keyboard") == "Magic Keyboard")
+
+        let escape = Rule(from: "escape", to: "caps_lock", keyboard: KeyboardModel.keyboardOption("all"))
+        let esc = Rule(from: "Esc", to: "f1", keyboard: KeyboardModel.keyboardOption("ALL"))
+        let builtIn = Rule(from: "esc", to: "f2", keyboard: KeyboardModel.keyboardOption("Built-in"))
+        let incomplete = Rule(from: "escape", to: "", keyboard: KeyboardTarget.allText)
+        #expect(KeyboardModel.isDuplicate(escape, in: [escape, esc]))
+        #expect(KeyboardModel.isDuplicate(esc, in: [escape, esc]))
+        #expect(!KeyboardModel.isDuplicate(escape, in: [escape, builtIn, incomplete]))
+        #expect(!KeyboardModel.isDuplicate(incomplete, in: [escape, incomplete]))
+        // A name the config does not know compares as text.
+        let unknown = Rule(from: "bogus", to: "f1", keyboard: KeyboardTarget.allText)
+        let unknownAgain = Rule(from: "bogus", to: "f2", keyboard: KeyboardTarget.allText)
+        #expect(KeyboardModel.isDuplicate(unknown, in: [unknown, unknownAgain, escape]))
     }
 
     @Test func floatingRuleThatExists() {

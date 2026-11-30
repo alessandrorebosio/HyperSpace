@@ -199,7 +199,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.config = config
             statusMenu.tilingEnabled = config.tiling.enabled
             remapper.apply(config.remaps)
-            edgeSliders.apply(config.trackpad)
             if config.tap.suppressCapsLock { CapsLock.turnOff() }
             if trusted { applyTrusted(config) }
             // Ends a config error only: a missing permission stays reported until it is granted.
@@ -211,9 +210,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The parts that need Accessibility: the event tap and window control.
+    /// The parts that need Accessibility: the event tap, window control and the trackpad
+    /// edges and corners (their holds are the tap's, their keys and actions synthetic events).
     private func applyTrusted(_ config: Config) {
         eventTap.apply(config.tap)
+        edgeSliders.apply(config.trackpad)
         windowManager.apply(config.tiling)
     }
 }

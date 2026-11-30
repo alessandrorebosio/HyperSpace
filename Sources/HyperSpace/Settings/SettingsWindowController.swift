@@ -91,11 +91,14 @@ struct SettingsModels {
         trackpad = TrackpadModel(config: config ?? [:])
         tiling = TilingModel(eventTap: eventTap, config: config ?? [:])
         general = GeneralModel(actions: actions)
-        if config == nil {
-            // No bytes at all: the file is there but cannot be read, which is not a syntax error.
-            let message = data == nil ? SaveStatus.unreadableMessage : ConfigWriter.SyntaxError.message
-            for page in files { page.saveStatus.setUnreadable(message) }
-        }
+        if config == nil { showUnreadable(data) }
+    }
+
+    /// Every page says why it shows nothing of the file. `data`: its bytes; none at all, the
+    /// file is there but cannot be read, which is not a syntax error.
+    private func showUnreadable(_ data: Data?) {
+        let message = data == nil ? SaveStatus.unreadableMessage : ConfigWriter.SyntaxError.message
+        for page in files { page.saveStatus.setUnreadable(message) }
     }
 
     /// The models that show and write a part of the file.
@@ -105,9 +108,17 @@ struct SettingsModels {
     /// elsewhere show the new values, a page whose last save failed saves again, and the
     /// status follows. A file that does not parse changes nothing on the pages: the settings
     /// keep what they showed.
-    func reload() {
-        if let root = ConfigWriter.readIfValid() {
+    ///
+    /// `relocated`: the file is another one than the pages show (General moved or switched it).
+    /// One that does not parse is then shown as when the window opens on it: the pages empty,
+    /// saying why, rather than the previous file's values under the new file's name.
+    func reload(relocated: Bool = false) {
+        let (data, config) = ConfigWriter.parseFile(ConfigStore.url)
+        if let root = config {
             for page in files { page.reload(from: root) }
+        } else if relocated {
+            for page in files { page.load([:]) }
+            showUnreadable(data)
         }
         // Only the config error can have changed: the login item and the permission are
         // checked when the app becomes active.
@@ -265,6 +276,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let actions: GeneralModel.Actions
     private var window: NSWindow?
     private var models: SettingsModels?
+    /// The config file the pages show: another one after a load means it was relocated.
+    private var shownURL = ConfigStore.url
     private var observers: [NSObjectProtocol] = []
 
     init(remapper: KeyboardRemapper, eventTap: EventTap, actions: GeneralModel.Actions) {
@@ -286,10 +299,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window.setFrameAutosaveName(Self.frameName)
             self.window = window
             self.models = models
+            shownURL = ConfigStore.url
             let center = NotificationCenter.default
             observers = [
                 center.addObserver(forName: ConfigStore.didLoad, object: nil, queue: .main) { [weak self] _ in
-                    self?.models?.reload()
+                    guard let self else { return }
+                    let relocated = shownURL != ConfigStore.url
+                    shownURL = ConfigStore.url
+                    self.models?.reload(relocated: relocated)
                 },
                 // Another app comes forward while a cap records: the recording ends, or the
                 // shortcuts and remaps it suspends would stay off with nobody to end it.
