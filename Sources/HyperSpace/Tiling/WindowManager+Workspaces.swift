@@ -84,8 +84,9 @@ extension WindowManager {
         scoped {
             var notice: WorkspaceBar?
             if running, config.enabled, config.workspaces.count > 1 {
-                // As they stand on the desk, left to right (`currentScreens` has the main one first).
-                let screens = currentScreens().sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }
+                // In display order (`currentScreens`): the main one first, then the others left to
+                // right, as workspaces 1, 2, 3… are placed on them.
+                let screens = currentScreens()
                 let names = screens.map { displayed[$0.id].map(name(of:)) ?? "–" }
                 let focusedID = screens.count > 1 ? focusedScreen(window ?? focused())?.id : nil
                 notice = WorkspaceBar(names: names, focused: screens.firstIndex { $0.id == focusedID } ?? 0)
