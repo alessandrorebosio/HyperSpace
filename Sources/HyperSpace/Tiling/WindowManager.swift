@@ -656,6 +656,7 @@ final class WindowManager {
     /// `current`, when known, lets a move within a display skip the writes it does not need.
     func setFrame(_ window: ManagedWindow, _ frame: CGRect, from current: CGRect? = nil, screens: [ScreenInfo]? = nil) {
         window.movedByUs = Date()
+        window.moves.withLock { $0 += 1 }
         let sameDisplay = current.map { Self.sameDisplay($0, frame, screens ?? currentScreens()) } ?? false
         let steps = Self.frameSteps(from: current, to: frame, sameDisplay: sameDisplay)
         guard !steps.isEmpty else { return }

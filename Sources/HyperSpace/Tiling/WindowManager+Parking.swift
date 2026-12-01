@@ -33,6 +33,7 @@ extension WindowManager {
 
     private func park(_ window: ManagedWindow, size: CGSize, on screen: ScreenInfo, _ screens: [ScreenInfo]) {
         window.movedByUs = Date()
+        window.moves.withLock { $0 += 1 }
         let element = window.element
         let others = screens.filter { $0.id != screen.id }.map(\.frame)
         let point = Self.parkingPoint(size: size, on: screen.frame, others: others)

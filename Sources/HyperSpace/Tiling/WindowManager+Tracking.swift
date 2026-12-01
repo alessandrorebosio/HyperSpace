@@ -201,6 +201,9 @@ extension WindowManager {
         scope?.bounds = nil // a new window: what a command read before may lack it
         windowIDs[window.pid, default: []].append(id)
         order.append(id)
+        // A saved window found after the first look (an app reopening a while after login):
+        // its saved order and column now. The first look places all of its own at its end.
+        if restored != nil, !discovery.adopting { applyRestoredLayout() }
         watcher.watch(element)
         // Already the focused one of its app (its focus notification came before it was
         // known, and found no window to follow): followed now.

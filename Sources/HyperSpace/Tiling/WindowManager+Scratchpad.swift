@@ -118,8 +118,12 @@ extension WindowManager {
             // centered on what they took, and the other scratchpad windows take it too.
             let element = window.element
             let misses = { (size: CGSize) in !size.isClose(to: frame.size, tolerance: Self.frameTolerance) }
+            // Hidden again or moved meanwhile (within the 0.1 s of the retry): left alone.
+            let moves = window.moves
+            let move = moves.withLock { $0 }
+            let stillOurs = { moves.withLock { $0 } == move }
             axQueues.perform(window.pid, retryAfter: Delay.scratchpadRefit) { [weak self] isRetry in
-                guard var size = AX.size(element) else { return false }
+                guard stillOurs(), var size = AX.size(element) else { return false }
                 // Coming from another display, some apps resize themselves a moment after the
                 // move (a different scale): look again 0.1 s later (the app's queue is free
                 // meanwhile) and ask once more before taking their size as their best.
@@ -135,7 +139,7 @@ extension WindowManager {
                     DispatchQueue.main.async { self?.scratchpadFitted = (target, size) }
                 }
                 let centered = target.centered(size, rounded: true)
-                if !origin.isClose(to: centered.origin, tolerance: Self.frameTolerance) {
+                if stillOurs(), !origin.isClose(to: centered.origin, tolerance: Self.frameTolerance) {
                     AX.setPosition(element, centered.origin)
                 }
                 return false
