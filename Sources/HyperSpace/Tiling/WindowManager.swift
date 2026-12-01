@@ -185,7 +185,9 @@ final class WindowManager {
         static let scratchpadRefit: TimeInterval = 0.1
     }
 
-    /// At least one workspace per display, even when fewer are configured.
+    /// At least one workspace per display, even when fewer are configured. Every display
+    /// connected counts, those `DisplayMonitor` leaves out too: a monitor asleep for a while
+    /// keeps its workspace (and the windows in it) for when it wakes.
     var workspaceCount: Int { max(1, config.workspaces.count, NSScreen.screens.count) }
 
     func name(of workspace: Int) -> String {

@@ -46,7 +46,8 @@ extension WindowManager {
         scoped {
             guard running else { return }
             guard let name else {
-                if let window = focused() { toggleScratchpadTiling(window) }
+                // A dialog goes with its window, as with move-to-workspace.
+                if let focused = focused() { toggleScratchpadTiling(focused.parent.flatMap { windows[$0] } ?? focused) }
                 return
             }
             guard let (_, mine) = appWindows(of: name) else { return }
@@ -60,13 +61,14 @@ extension WindowManager {
     }
 
     /// The tracked windows, in tiling order, of the app a scratchpad action names (a bundle id
-    /// or an app name); nil, with a note for the debug report, when no such app is installed.
+    /// or an app name), dialogs left out (they go with their window); nil, with a note for the
+    /// debug report, when no such app is installed.
     private func appWindows(of name: String) -> (bundleID: String, windows: [ManagedWindow])? {
         guard let bundleID = AppLauncher.bundleID(for: name) else {
             note("scratchpad: app not found: \(name)")
             return nil
         }
-        return (bundleID, orderedWindows.filter { $0.bundleID == bundleID })
+        return (bundleID, orderedWindows.filter { $0.bundleID == bundleID && $0.parent == nil })
     }
 
     private func toggleScratchpadTiling(_ window: ManagedWindow) {
