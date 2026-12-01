@@ -6,14 +6,19 @@ The icon follows the macOS app icon grid: an 824 pt rounded square centered in t
 other icons in the Dock and Finder. The 16 and 32 px sizes are drawn without the
 glyphs, which turn to noise at that size: only the three tiles are kept.
 
+The .icns is put together by `iconutil` from an iconset. Written by hand with the 16 and
+32 px PNGs in `icp4`/`icp5` chunks, Finder and Activity Monitor drew random pixels at
+those sizes; iconutil stores them as ARGB (`ic04`/`ic05`), as the system expects.
+
 Needs Pillow (`pip3 install pillow`). Run from the repository root:
 
     python3 scripts/make-icon.py
 """
 
-import io
-import struct
+import os
+import subprocess
 import sys
+import tempfile
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -132,34 +137,28 @@ def draw_icon(glyphs=True):
     return out.resize((CANVAS, CANVAS), Image.LANCZOS)
 
 
-def png(image, size):
-    buffer = io.BytesIO()
-    image.resize((size, size), Image.LANCZOS).save(buffer, "PNG", optimize=True)
-    return buffer.getvalue()
-
-
 def main(path="Resources/AppIcon.icns", preview=None):
     full = draw_icon(glyphs=True)
     simple = draw_icon(glyphs=False)
-    # (type, pixels, image): retina variants share the pixel size of the next 1x size.
+    # (iconset file name, pixels, image)
     entries = [
-        ("icp4", 16, simple),
-        ("ic11", 32, simple),   # 16@2x
-        ("icp5", 32, simple),
-        ("ic12", 64, full),     # 32@2x
-        ("ic07", 128, full),
-        ("ic13", 256, full),    # 128@2x
-        ("ic08", 256, full),
-        ("ic14", 512, full),    # 256@2x
-        ("ic09", 512, full),
-        ("ic10", 1024, full),   # 512@2x
+        ("icon_16x16.png", 16, simple),
+        ("icon_16x16@2x.png", 32, simple),
+        ("icon_32x32.png", 32, simple),
+        ("icon_32x32@2x.png", 64, full),
+        ("icon_128x128.png", 128, full),
+        ("icon_128x128@2x.png", 256, full),
+        ("icon_256x256.png", 256, full),
+        ("icon_256x256@2x.png", 512, full),
+        ("icon_512x512.png", 512, full),
+        ("icon_512x512@2x.png", 1024, full),
     ]
-    chunks = b""
-    for kind, pixels, image in entries:
-        data = png(image, pixels)
-        chunks += kind.encode() + struct.pack(">I", len(data) + 8) + data
-    with open(path, "wb") as f:
-        f.write(b"icns" + struct.pack(">I", len(chunks) + 8) + chunks)
+    with tempfile.TemporaryDirectory() as folder:
+        iconset = os.path.join(folder, "AppIcon.iconset")
+        os.mkdir(iconset)
+        for name, pixels, image in entries:
+            image.resize((pixels, pixels), Image.LANCZOS).save(os.path.join(iconset, name), "PNG")
+        subprocess.run(["iconutil", "-c", "icns", iconset, "-o", path], check=True)
     if preview:
         full.save(preview)
 
