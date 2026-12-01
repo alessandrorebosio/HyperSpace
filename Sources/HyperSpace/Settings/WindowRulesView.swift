@@ -8,8 +8,8 @@ struct WindowRulesView: View {
     /// The cap being recorded and the shortcuts used twice: a change of either redraws the caps.
     @ObservedObject var capture: FieldCapture<TilingModel.Field>
     @ObservedObject var conflicts: ShortcutConflicts
-    /// The apps running, for the app menus.
-    @ObservedObject var apps: RunningApps
+    /// The apps running, for the app menus (observed by them, not by the page).
+    let apps: RunningApps
 
     var body: some View {
         Form {
@@ -32,11 +32,11 @@ struct WindowRulesView: View {
                         Text("Title contains “\(rule.title)”").foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                NewTitleRule(model: model, draft: model.floatingDraft, apps: apps.list,
+                NewTitleRule(model: model, draft: model.floatingDraft, apps: apps,
                              floatingWindows: model.floatingWindows)
             } header: {
                 SectionHeader(title: "Floating") {
-                    AddAppMenu(candidates: apps.candidates(excluding: model.floating), add: model.addFloating) {
+                    AddAppMenu(apps: apps, taken: model.floating, add: model.addFloating) {
                         if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addFloating(bundleID) }
                     }
                     .help("Float every window of an app")
@@ -69,9 +69,10 @@ struct WindowRulesView: View {
                 }
             } header: {
                 SectionHeader(title: "Scratchpad Apps") {
-                    AddAppMenu(candidates: apps.candidates(excluding: model.scratchpadApps.map(\.bundleID)), add: model.addScratchpadApp) {
+                    AddAppMenu(apps: apps, taken: model.scratchpadApps.map(\.bundleID), add: model.addScratchpadApp) {
                         if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addScratchpadApp(bundleID) }
                     }
+                    .help("Show and hide an app with a shortcut")
                 }
             } footer: {
                 SectionFooter("Show / hide puts the app centered above the other windows, and hides it again. To tiling and back moves its window into the current workspace, and back into the scratchpad. " + ShortcutRecorder.hint)
@@ -87,14 +88,14 @@ struct WindowRulesView: View {
 private struct NewTitleRule: View {
     let model: WindowRulesModel
     @ObservedObject var draft: FloatingRuleDraft
-    let apps: [(name: String, bundleID: String)]
+    @ObservedObject var apps: RunningApps
     let floatingWindows: [FloatingWindowRule]
 
     var body: some View {
         let exists = !draft.trimmedTitle.isEmpty
             && TilingModel.floatingRuleExists(app: draft.app, title: draft.title, floating: [], floatingWindows: floatingWindows)
         HStack(spacing: Metrics.ruleSpacing) {
-            TitleRuleAppMenu(app: draft.app, apps: apps) { draft.app = $0 }
+            TitleRuleAppMenu(app: draft.app, apps: apps.list) { draft.app = $0 }
                 .equatable()
             TextField("Title", text: $draft.title, prompt: Text("Title contains…"))
                 .labelsHidden()

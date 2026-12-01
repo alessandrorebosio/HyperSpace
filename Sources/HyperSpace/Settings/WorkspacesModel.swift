@@ -28,7 +28,10 @@ final class WorkspacesModel: ObservableObject, TilingPage {
     init() {
         observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.screens = ScreenInfo.current() }
+        ) { [weak self] _ in
+            guard let self else { return }
+            assignIfChanged(ScreenInfo.current(), to: &screens)
+        }
     }
 
     deinit {

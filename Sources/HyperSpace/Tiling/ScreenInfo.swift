@@ -1,12 +1,23 @@
 import AppKit
 
-struct ScreenInfo {
+struct ScreenInfo: Equatable {
     let id: CGDirectDisplayID
     let frame: CGRect
     /// `NSScreen.visibleFrame` (no menu bar, no Dock), flipped: the only area windows are laid out in.
     let visible: CGRect
     /// The monitor's name ("LG UltraFine", "Built-in Retina Display").
     var name = ""
+    /// The display's UUID: unlike its id, the same every time the monitor is plugged in. Read
+    /// once per look at the displays (a retile compares it many times).
+    let uuid: String
+
+    init(id: CGDirectDisplayID, frame: CGRect, visible: CGRect, name: String = "") {
+        self.id = id
+        self.frame = frame
+        self.visible = visible
+        self.name = name
+        uuid = Self.uuid(of: id)
+    }
 
     /// Screens in a stable order: the main display (with the menu bar) first, then the
     /// others left to right. NSScreen uses bottom-left coordinates; AX and CGWindowList top-left,
@@ -47,9 +58,6 @@ extension ScreenInfo {
     static func flipped(_ point: CGPoint, height: CGFloat = primaryHeight) -> CGPoint {
         CGPoint(x: point.x, y: height - point.y)
     }
-
-    /// The display's UUID: unlike its id, the same every time the monitor is plugged in.
-    var uuid: String { Self.uuid(of: id) }
 
     /// The UUID each display had when last asked: a display that is gone has none to ask for.
     private static var uuids: [CGDirectDisplayID: String] = [:]

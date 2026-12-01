@@ -531,14 +531,17 @@ struct AddButton: View {
 
 /// "+ Add App", drawn like AddButton: a menu of the candidate apps, then a last entry
 /// (*Other App…*) that asks for any other app.
+/// It alone observes the running apps: an app opening or quitting redraws the menu, not the page.
 struct AddAppMenu: View {
-    let candidates: [(name: String, bundleID: String)]
+    @ObservedObject var apps: RunningApps
+    /// The apps already in the list: not offered again.
+    let taken: [String]
     let add: (String) -> Void
     let choose: () -> Void
 
     var body: some View {
         Menu {
-            ForEach(candidates, id: \.bundleID) { app in
+            ForEach(apps.candidates(excluding: taken), id: \.bundleID) { app in
                 Button(app.name) { add(app.bundleID) }
             }
             Divider()

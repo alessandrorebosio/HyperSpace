@@ -222,7 +222,8 @@ final class TilingModel: FileBackedModel {
     /// "hyper+h" is "cmd+alt+ctrl+shift+h", "esc" is "escape". Bindings the pages do not
     /// show count too.
     func isDuplicate(_ keys: String) -> Bool {
-        !keys.isEmpty && conflicts.duplicates.contains(Self.comboKey(keys))
+        // Most of the time nothing is used twice: no parsing then (every cap asks, on every redraw).
+        !keys.isEmpty && !conflicts.duplicates.isEmpty && conflicts.duplicates.contains(Self.comboKey(keys))
     }
 
     /// Every shortcut of the window pages and of the bindings no page shows, checked again.

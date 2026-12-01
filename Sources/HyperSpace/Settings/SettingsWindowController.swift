@@ -144,7 +144,9 @@ struct SettingsRoot: View {
     let mouse: MouseModel
     let trackpad: TrackpadModel
     let tiling: TilingModel
-    @ObservedObject var general: GeneralModel
+    /// Not observed here: a change of General (the login switch, the file's path) would redraw
+    /// the whole window. `PermissionGate` and `SidebarStatus` observe it.
+    let general: GeneralModel
 
     private typealias Page = SettingsNavigation.Page
 
@@ -173,7 +175,7 @@ struct SettingsRoot: View {
             .modifier(NoSidebarToggle())
         } detail: {
             let page = navigation.page
-            Group {
+            PermissionGate(general: general, needsPermission: page.needsPermission) {
                 switch page {
                 case .keyboard: KeyboardView(model: keyboard)
                 case .mouse: MouseView(model: mouse)
@@ -191,9 +193,8 @@ struct SettingsRoot: View {
                 }
             }
             .navigationTitle(page.title)
-            .environment(\.permissionMissing, page.needsPermission && !general.accessibilityGranted)
-            .environment(\.openConfig, general.actions.openConfig)
         }
+        .environment(\.openConfig, general.actions.openConfig)
         .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
         .modifier(GlassToolbar())
     }
@@ -209,6 +210,24 @@ struct SettingsRoot: View {
                 .tag(page)
             }
         }
+    }
+}
+
+/// Tells a page that needs the permission whether it is missing: the one view that redraws
+/// when it is granted.
+private struct PermissionGate<Content: View>: View {
+    @ObservedObject var general: GeneralModel
+    let needsPermission: Bool
+    let content: Content
+
+    init(general: GeneralModel, needsPermission: Bool, @ViewBuilder content: () -> Content) {
+        self.general = general
+        self.needsPermission = needsPermission
+        self.content = content()
+    }
+
+    var body: some View {
+        content.environment(\.permissionMissing, needsPermission && !general.accessibilityGranted)
     }
 }
 
