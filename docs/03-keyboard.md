@@ -101,7 +101,7 @@ Behaviour:
 
 - **Modifiers only** (e.g. `caps_lock → shift+ctrl+alt`, `hyper`, `meh`): the modifiers stay down while the key is held (autorepeat is ignored). They are added to the flags of all events
   (keys, mouse clicks, the drags between a press and its release, and the scroll wheel), so they work in bindings (`hyper+h`), for ⌃⌥⇧-click and ⌃⌥⇧-drag, and for scrolling with them held. Several carriers held together merge their modifiers.
-- **With a key** (e.g. `right_command → cmd+space`): pressing the key is the same as pressing the combination: a synthetic key event is emitted with the modifiers added to those already held (for key down and key up). Held, the key repeats as that combination's own autorepeat, not as new presses.
+- **With a key** (e.g. `right_command → cmd+space`): pressing the key is the same as pressing the combination: a synthetic key event is emitted with the modifiers added to those already held (for key down and key up). Held, the key repeats as that combination's own autorepeat, not as new presses. When a binding is on that combination (`f5 → hyper+1` with `hyper+1` bound), the binding runs instead, as if the combination were typed by hand; while Settings records a shortcut, the combination is sent.
 - The **same combination shares a single carrier**. At most **8 different combinations**; the ninth gives `too many different combinations (at most 8)`.
 - Needs Accessibility (the tap is required).
 - A key already used elsewhere is avoided as carrier, so binding F13–F20 yourself reduces the carriers available.
@@ -136,5 +136,5 @@ To clean the keyboard without typing. From *Settings → Keyboard → Keyboard L
 - Unlock **with the mouse**: **Unlock Keyboard** on the page or in the menu (same spot as Lock).
 - **Automatic unlock** after 1, 3, 5, 10 minutes or never (picker next to the button, default 3), with a countdown on the page and in the menu. The picker is disabled while locked. The timer also fires while a menu is open (it runs in the run loop's common modes).
 - While locked the menu bar icon shows a lock (and the icon is shown even if tiling is off).
-- The lock is **not saved**: quitting HyperSpace re-enables the keyboard. It needs the tap, hence Accessibility: without the permission *Lock Keyboard* is disabled, on the page and in the menu. The same when macOS refuses the event tap: a lock is refused with a beep, and one that is on is lifted, since nothing would enforce it.
+- The lock is **not saved**: quitting HyperSpace re-enables the keyboard. It needs the tap, hence Accessibility: without the permission, or while macOS refuses the event tap, *Lock Keyboard* is disabled, on the page and in the menu. A lock that is on when the tap goes away is lifted (with a beep), since nothing would enforce it.
 - On lock/unlock, the modifiers held by carriers and the swallowed-key state are cleared.

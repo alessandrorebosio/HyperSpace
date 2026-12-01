@@ -119,6 +119,14 @@ import Testing
         #expect(layout.columns.map(\.windows) == [[3, 2], [1]])
     }
 
+    @Test func swapKeepsTheAccordionFrontOnItsPlace() {
+        var layout = ColumnLayout(columns: [[1, 2, 3], [4]], accordions: [0])
+        layout.setFront(2)
+        layout.swap(2, 4)
+        #expect(layout.columns.map(\.windows) == [[1, 4, 3], [2]])
+        #expect(layout.columns[0].front == 4)
+    }
+
     @Test func accordionFrontAndNeighbours() {
         var layout = ColumnLayout(columns: [[1, 2, 3]], accordions: [0])
         layout.setFront(2)

@@ -199,8 +199,16 @@ final class MouseModel: ObservableObject, FileBackedModel {
         capture.begin(field)
         switch field {
         case .button:
-            capture.recorder.start(.otherMouseDown, pausing: .buttons) { [weak self] event in
-                guard let self, event.buttonNumber >= 2, event.buttonNumber < 32 else { return false }
+            capture.recorder.start([.otherMouseDown, .keyDown], pausing: .buttons) { [weak self] event in
+                guard let self else { return false }
+                if event.type == .keyDown {
+                    // Escape alone cancels, as for the action; other keys go on as usual.
+                    let key = KeyCodes.name(forKeyCode: event.keyCode)
+                    guard key.map({ ShortcutRecorder.input(key: $0, modifiers: Modifiers(event.modifierFlags)) }) == .cancel else { return false }
+                    stopCapture()
+                    return true
+                }
+                guard event.buttonNumber >= 2, event.buttonNumber < 32 else { return false }
                 let modifiers = Modifiers(event.modifierFlags)
                 finishCapture { $0.button = event.buttonNumber; $0.modifiers = modifiers; $0.invalidModifiers = nil }
                 return true

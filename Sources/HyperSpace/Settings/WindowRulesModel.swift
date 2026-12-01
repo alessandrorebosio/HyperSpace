@@ -29,7 +29,8 @@ final class WindowRulesModel: ObservableObject {
     /// Floats every window of an app (the section's *Add App*).
     func addFloating(_ bundleID: String) {
         guard !floating.contains(bundleID) else { return }
-        edit { floating.append(bundleID) }
+        // Checked again inside the edit: a reload that comes first may have added it.
+        edit { if !floating.contains(bundleID) { floating.append(bundleID) } }
     }
 
     func removeFloating(_ bundleID: String) {
@@ -46,7 +47,7 @@ final class WindowRulesModel: ObservableObject {
         let app = floatingDraft.app, title = floatingDraft.trimmedTitle
         guard floatingDraft.canAdd, let rule = TilingConfig.floatingRule(app: app, title: title),
               !floatingWindows.contains(rule) else { return }
-        edit { floatingWindows.append(rule) }
+        edit { if !floatingWindows.contains(rule) { floatingWindows.append(rule) } }
         floatingDraft.title = ""
     }
 

@@ -71,11 +71,14 @@ extension WindowManager {
 
     private func toggleScratchpadTiling(_ window: ManagedWindow) {
         if window.scratchpad {
+            // Read while it is still a scratchpad window: then the display it is on, not the
+            // one showing the workspace it had before, says which workspace you are on.
+            let target = focusedWorkspace ?? window.workspace
             window.scratchpad = false
             window.scratchpadShown = false
             // A hidden one keeps the frame it was parked from: the retile brings a floating
             // window back through it (a tiled one is placed anyway).
-            setWorkspace(focusedWorkspace ?? window.workspace, of: window)
+            setWorkspace(target, of: window)
             log.debug("window \(window.id) (\(window.appLabel, privacy: .public)) back into workspace \(window.workspace)")
             retile()
             focus(window)

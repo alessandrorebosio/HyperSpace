@@ -37,6 +37,8 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     /// object, so a key press while recording redraws the rows, not the page.
     let capture: FieldCapture<Field>
     @Published private(set) var isKeyboardLocked = false
+    /// No event tap: the keyboard cannot be locked (a lock would only claim to be on).
+    @Published private(set) var isTapUnavailable = false
     /// "2:41" until the lock lifts by itself: its own object, so the tick every second redraws
     /// the lock row only, not every remap.
     let unlockCountdown = UnlockCountdown()
@@ -44,7 +46,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     private let remapper: KeyboardRemapper
     private let eventTap: EventTap
-    private var lockObserver: NSObjectProtocol?
+    private var lockObservers: [NSObjectProtocol] = []
     /// The remaps and the hyper key (the bindings belong to the Shortcuts page), and the remaps
     /// as loaded, in the file's form: the list is written only once it differs.
     var sync = FileSync<[[String: Any]]>(SyncedSlice { root in
@@ -61,9 +63,11 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         self.eventTap = eventTap
         capture = FieldCapture(recorder: ShortcutRecorder(eventTap: eventTap, remapper: remapper))
         // Also locked and unlocked from the menu bar, and unlocked by the timer.
-        lockObserver = NotificationCenter.default.addObserver(
-            forName: EventTap.keyboardLockDidChange, object: eventTap, queue: .main
-        ) { [weak self] _ in self?.syncLock() }
+        lockObservers = [EventTap.keyboardLockDidChange, EventTap.tapAvailabilityDidChange].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: eventTap, queue: .main) { [weak self] _ in
+                self?.syncLock()
+            }
+        }
         syncLock()
         // A capture that ends with nothing recorded: a rule left incomplete goes (it was never
         // saved), except the one whose other key is recorded next.
@@ -84,7 +88,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     }
 
     deinit {
-        if let lockObserver { NotificationCenter.default.removeObserver(lockObserver) }
+        lockObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func setLockMinutes(_ minutes: Int) {
@@ -95,6 +99,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     private func syncLock() {
         assignIfChanged(eventTap.isKeyboardLocked, to: &isKeyboardLocked)
+        assignIfChanged(eventTap.isTapUnavailable, to: &isTapUnavailable)
         unlockCountdown.run(until: eventTap.keyboardUnlocksAt)
     }
 

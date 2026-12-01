@@ -230,9 +230,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             host.setKeyboardLocked(!keyboardLocked)
         }
         // As in Settings: without the event tap a lock would only claim to be on.
-        if !locked && permissionMissing {
+        if !locked && (permissionMissing || tapUnavailable) {
             lock.isEnabled = false
-            lock.toolTip = "Needs the Accessibility permission"
+            lock.toolTip = permissionMissing ? "Needs the Accessibility permission" : "Needs the event tap (see the problem above)"
         }
         menu.addItem(lock)
         menu.addItem(.separator())

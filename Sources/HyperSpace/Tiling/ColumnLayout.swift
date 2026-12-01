@@ -166,6 +166,10 @@ struct ColumnLayout {
         guard let pa = locate(a), let pb = locate(b) else { return }
         columns[pa.column].windows[pa.row] = b
         columns[pb.column].windows[pb.row] = a
+        // The window taking the place of an accordion's front one is in front.
+        guard pa.column != pb.column else { return }
+        if columns[pa.column].front == a { columns[pa.column].front = b }
+        if columns[pb.column].front == b { columns[pb.column].front = a }
     }
 
     /// `new` takes the place of `old` (a window exchanged with one of another workspace).

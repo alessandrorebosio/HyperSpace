@@ -65,7 +65,7 @@ private struct KeyboardLockRow: View {
             } else {
                 Button("Lock Keyboard") { model.setKeyboardLocked(true) }
                     // Without the event tap a lock would only claim to be on.
-                    .disabled(permissionMissing)
+                    .disabled(permissionMissing || model.isTapUnavailable)
             }
         }
         .padding(.vertical, 2)

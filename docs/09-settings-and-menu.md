@@ -21,7 +21,7 @@ The menu is rebuilt only when it opens (`menuNeedsUpdate`).
 3. **Workspaces** — only when more than one workspace is configured and some have windows: one line per workspace with windows, name in bold followed by the icons of its apps (one per app, tiling order), a ✓ on workspaces currently shown,
    a tooltip listing "App — window title". A click shows the workspace (`switchWorkspace`). On macOS 14 and later the lines come under a *Workspaces* header; macOS 13 has no section headers in menus.
 4. **Devices** (only when some report a battery): wireless keyboards, mice and trackpads with their battery level (`Peripherals`, from the IOKit registry: `BatteryPercent` on `AppleDeviceManagementHIDEventService` or `IOHIDDevice`), ⚡︎ when charging, orange at 15% or less while not charging. Read when the menu opens; a click opens the Bluetooth settings. Under a *Devices* header on macOS 14 and later.
-5. **Lock Keyboard** / **Unlock Keyboard** (with the countdown when it unlocks by itself). *Lock Keyboard* is disabled while the Accessibility permission is missing, as in Settings: without the event tap a lock would only claim to be on. For the same reason a lock is refused (a beep), and one that is on is lifted, while macOS lets no event tap be created.
+5. **Lock Keyboard** / **Unlock Keyboard** (with the countdown when it unlocks by itself). *Lock Keyboard* is disabled while the Accessibility permission is missing or macOS lets no event tap be created, as in Settings: without the event tap a lock would only claim to be on. For the same reason one that is on is lifted (a beep) when the tap goes away.
 6. **Settings…** (⌘,).
 7. **Copy Debug Info**: copies the report described in [page 10](10-permissions-troubleshooting-build.md#copy-debug-info) (now with display UUIDs and visible frames, displays left out, device batteries).
 8. **Quit HyperSpace** (⌘Q).
@@ -80,7 +80,7 @@ Words shared by the pages and the menu bar (*Open System Settings…*, *Edit Con
 
 ### Mouse
 - **Scrolling**: *Reverse scroll wheel* (mice with a wheel only).
-- **Buttons** (*+ Add Button*): mouse button (with modifiers, recorded by clicking it over the window) → action (keys to send, a ready-made action from ▾, or *Disable Button*). A new mapping goes straight from the button to its action. Recording the action: Esc cancels (a new mapping without an action then goes), Delete disables the button; key bindings are suspended meanwhile. A rule whose modifiers do not parse is only a duplicate of one with the same unparsed text. ([details](04-mouse.md))
+- **Buttons** (*+ Add Button*): mouse button (with modifiers, recorded by clicking it over the window) → action (keys to send, a ready-made action from ▾, or *Disable Button*). A new mapping goes straight from the button to its action. Recording the button or the action: Esc cancels (a new mapping without an action then goes), Delete disables the button; key bindings are suspended meanwhile. A rule whose modifiers do not parse is only a duplicate of one with the same unparsed text. ([details](04-mouse.md))
 
 ### Trackpad
 - **Edges**: the *Edge sliders* switch and, for each edge (left, right, top, bottom), a `SettingRow` with Volume, Display brightness, Seek or Nothing (dimmed while the switch is off). The sliders start without waiting for the permission, but holding the pointer still needs the event tap: an Accessibility notice says so while it is missing. ([details](04-mouse.md#trackpad-edge-sliders-trackpad))
