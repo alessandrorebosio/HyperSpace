@@ -114,12 +114,14 @@ final class EdgeSliders {
         }
         devices = []
         deviceList = nil
+        // Under the lock, as the frames ask: a frame still on its way cannot ask for a hold
+        // after this lets it go.
         state.withLock {
             $0.running = false
             $0.trackers = [:]; $0.cornerTrackers = [:]; $0.holding = false; $0.holdingClicks = false
+            onHoldChange(false)
+            onCornerClicksHeld(false, false)
         }
-        onHoldChange(false)
-        onCornerClicksHeld(false, false)
     }
 
     private func start() {
@@ -163,10 +165,13 @@ final class EdgeSliders {
     fileprivate func frame(_ device: UnsafeMutableRawPointer, first: EdgeTouch?, count: Int, time: Double) {
         let key = Int(bitPattern: device)
         // A finger pressing the trackpad is a click or a click-drag, not a slide or a tap.
-        let pressed = count > 0 && NSEvent.pressedMouseButtons != 0
-        typealias Result = (steps: [EdgeStep], action: Action?, hold: Bool?, clicks: Bool?)
+        // (CoreGraphics, not AppKit: this is not the main thread.)
+        let pressed = count > 0 && [CGMouseButton.left, .right, .center].contains {
+            CGEventSource.buttonState(.combinedSessionState, button: $0)
+        }
+        typealias Result = (steps: [EdgeStep], action: Action?)
         let result = state.withLock { state -> Result in
-            guard state.running else { return ([], nil, nil, nil) }
+            guard state.running else { return ([], nil) }
             var tracker = state.trackers[key] ?? state.sliders
             let steps = tracker.update(first: first, count: count, pressed: pressed)
             state.trackers[key] = tracker
@@ -180,13 +185,14 @@ final class EdgeSliders {
             var hold: Bool? = holding != state.holding ? holding : nil
             if holding, hold == nil, abs(time - state.lastHold) >= Self.holdRenewal { hold = true }
             if hold == true { state.lastHold = time }
-            return (steps, corner.flatMap { state.corners[$0] }, hold,
-                    holdingClicks != state.holdingClicks ? holdingClicks : nil)
+            // Straight to the event tap (a block queued on its thread, so the lock is held only
+            // that long): the sooner the hold starts, the less the pointer moves. Asked under the
+            // lock, so `stop` letting go comes after.
+            if let hold { onHoldChange(hold) }
+            // Lifted (no finger left): what may be a tap clicks now with tap to click.
+            if holdingClicks != state.holdingClicks { onCornerClicksHeld(holdingClicks, !holdingClicks && count == 0) }
+            return (steps, corner.flatMap { state.corners[$0] })
         }
-        // Straight to the event tap: the sooner the hold starts, the less the pointer moves.
-        if let hold = result.hold { onHoldChange(hold) }
-        // Lifted (no finger left): what may be a tap clicks now with tap to click.
-        if let clicks = result.clicks { onCornerClicksHeld(clicks, !clicks && count == 0) }
         guard !result.steps.isEmpty || result.action != nil else { return }
         let onAction = onAction
         DispatchQueue.main.async {

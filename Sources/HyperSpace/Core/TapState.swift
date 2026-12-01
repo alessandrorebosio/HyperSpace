@@ -145,7 +145,8 @@ struct TapState {
             overviewKey = code
             return .overview(true)
         }
-        return .run(action)
+        // A disabled key: dropped, with nothing to hand to the main thread.
+        return action == .none ? .swallow : .run(action)
     }
 
     /// A carrier of a modifier-only combination: its modifiers are held while it is down.
@@ -165,7 +166,9 @@ struct TapState {
             let index = config.buttonTable[TapConfig.slot(button, modifiers)]
             guard index >= 0 else { return .pass }
             swallowedButtons[button] = true
-            return .run(config.actions[Int(index)])
+            let action = config.actions[Int(index)]
+            // A disabled button: dropped, with nothing to hand to the main thread.
+            return action == .none ? .swallow : .run(action)
         }
         guard swallowedButtons[button] else { return .pass }
         swallowedButtons[button] = false

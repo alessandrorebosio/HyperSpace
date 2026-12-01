@@ -181,6 +181,17 @@ private final class Tap {
                 == .postKey(keyCode: space, modifiers: .cmd, down: true, isRepeat: true))
     }
 
+    @Test func disabledKeysAndButtonsAreDroppedWithoutRunning() throws {
+        let tap = try state(#"""
+            { "keyboard": { "bindings": [ { "keys": "cmd+alt+h", "action": "none" } ] },
+              "mouse": { "buttons": [ { "button": 3, "action": "none" } ] } }
+            """#)
+        #expect(tap.key(code: code("h"), modifiers: [.cmd, .alt], down: true, isRepeat: false) == .swallow)
+        #expect(tap.key(code: code("h"), modifiers: [], down: false, isRepeat: false) == .swallow)
+        #expect(tap.button(3, modifiers: [], down: true) == .swallow)
+        #expect(tap.button(3, modifiers: [], down: false) == .swallow)
+    }
+
     @Test func buttonsRunAndSwallowTheirRelease() throws {
         let tap = try state(#"{ "mouse": { "buttons": [ { "button": 3, "action": "navigate back" } ] } }"#)
         #expect(tap.button(3, modifiers: [], down: true) == .run(.navigate(back: true)))

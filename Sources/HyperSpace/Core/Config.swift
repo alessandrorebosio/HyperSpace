@@ -132,6 +132,12 @@ struct TapConfig: Equatable {
         Self.bind(action, in: &keyTable, at: Self.slot(Int(combo.keyCode), combo.modifiers), actions: &actions)
     }
 
+    /// What `combo` runs, if it is bound.
+    func action(for combo: KeyCombo) -> Action? {
+        let index = keyTable[Self.slot(Int(combo.keyCode), combo.modifiers)]
+        return index >= 0 ? actions[Int(index)] : nil
+    }
+
     mutating func bindButton(_ button: Int, _ mods: Modifiers, _ action: Action) {
         Self.bind(action, in: &buttonTable, at: Self.slot(button, mods), actions: &actions)
     }
@@ -421,6 +427,11 @@ struct Config {
         }
         if let tiling = raw.tiling {
             for (keys, action) in try parseTiling(tiling) { try bind(keys, action) }
+        }
+        // The last binding on the same keys wins: the overview shows a workspace's shortcut
+        // only while it still switches to it.
+        tiling.switchKeys = tiling.switchKeys.filter { index, keys in
+            (try? KeyCombo.parse(keys)).flatMap { tap.action(for: $0) } == .workspace(index)
         }
         if let mouse = raw.mouse {
             try parseMouse(mouse)

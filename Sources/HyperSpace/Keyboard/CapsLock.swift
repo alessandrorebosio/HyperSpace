@@ -11,7 +11,8 @@ enum CapsLock {
         var connect: io_connect_t = 0
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
         defer { IOObjectRelease(service) }
-        IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect)
+        let result = IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect)
+        if result != KERN_SUCCESS { log.error("caps lock: cannot open the HID system (IOKit error \(result)); a remapped caps lock may stay on") }
         return connect
     }()
 

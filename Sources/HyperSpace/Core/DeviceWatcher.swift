@@ -25,7 +25,13 @@ final class DeviceWatcher {
                 Unmanaged.passUnretained(self).toOpaque(), &iterator
             )
             // The notification only arms once the iterator has been drained.
-            if result == KERN_SUCCESS { Self.drain(iterator) }
+            if result == KERN_SUCCESS {
+                Self.drain(iterator)
+            } else {
+                log.error("device watcher: \(serviceClass, privacy: .public) devices connected later go unnoticed (IOKit error \(result))")
+            }
+        } else {
+            log.error("device watcher: no IOKit notification port; devices connected later go unnoticed")
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
