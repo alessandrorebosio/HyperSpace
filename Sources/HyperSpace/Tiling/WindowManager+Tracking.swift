@@ -224,7 +224,7 @@ extension WindowManager {
         // Already the focused one of its app (its focus notification came before it was
         // known, and found no window to follow): followed now.
         if !discovery.adopting, focusState.focusedIn[window.pid] == id, frontmostPID == window.pid { scheduleFocusUpdate() }
-        log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "")")
+        log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "", privacy: .public)")
         return (window, reveals)
     }
 

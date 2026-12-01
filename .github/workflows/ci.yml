@@ -68,7 +68,8 @@ jobs:
         with:
           name: settings-screenshots
           path: ${{ runner.temp }}/settings
-          if-no-files-found: ignore
+          # No pictures is a failure of the step above, not something to publish around.
+          if-no-files-found: error
 
   # The same pictures on a hidden git ref (not a branch), readable with
   # `git fetch origin refs/ci/screenshots && git checkout FETCH_HEAD -- .` in an empty folder.
