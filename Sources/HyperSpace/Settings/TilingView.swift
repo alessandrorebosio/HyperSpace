@@ -1,203 +1,233 @@
 import SwiftUI
 
+/// The Tiling page: on/off in the hero, the layout, spacing, focus and accordion.
 struct TilingView: View {
-    @ObservedObject var model: TilingModel
+    @ObservedObject var model: TilingOptionsModel
+    /// What keeps the window pages from saving, if anything.
+    let status: SaveStatus
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Tile windows", isOn: Binding(get: { model.enabled }, set: { model.setEnabled($0) }))
-                Picker("Layout", selection: Binding(get: { model.layout }, set: { model.setLayout($0) })) {
-                    ForEach(LayoutKind.allCases, id: \.self) { kind in
-                        Text(kind.rawValue.capitalized).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-                Stepper(value: Binding(get: { model.gap }, set: { model.setGap($0) }), in: 0...64, step: 2) {
-                    LabeledContent("Gap between windows", value: "\(model.gap) pt")
-                }
-                Stepper(value: Binding(get: { model.padding }, set: { model.setPadding($0) }), in: 0...64, step: 2) {
-                    LabeledContent("Margin around the screen", value: "\(model.padding) pt")
-                }
-                Toggle(isOn: Binding(get: { model.mouseFollowsFocus }, set: { model.setMouseFollowsFocus($0) })) {
-                    Text("Pointer follows focus")
-                    Text("When the focus moves to another display, the pointer goes there too.")
-                }
-            } header: {
-                Text("Tiling")
+            PageHero(page: .tiling) {
+                SettingSwitch(title: "Tiling", isOn: model.enabled, set: model.setEnabled)
+                    .help(model.enabled ? Wording.tilingOn : Wording.tilingOff)
+                    .accessibilityLabel("Tiling")
             }
+            PermissionNotice()
+            SaveErrorNotice(status: status)
 
             Section {
-                if !model.workspaces.isEmpty {
-                    HStack(spacing: 10) {
-                        Text("Name").frame(width: 90, alignment: .leading)
-                        Text("Show workspace").frame(width: 150, alignment: .leading)
-                        Text("Move window here").frame(width: 150, alignment: .leading)
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(model.workspaces) { workspace in
-                    WorkspaceRow(model: model, workspace: workspace)
-                }
-                Button {
-                    model.addWorkspace()
-                } label: {
-                    Label("Add Workspace", systemImage: "plus.circle.fill").foregroundStyle(Color.accentColor)
-                }
-                .buttonStyle(.borderless)
+                LayoutChooser(selection: model.layout, gap: model.gap, padding: model.padding,
+                              peek: model.accordionPadding) { model.setLayout($0) }
             } header: {
-                Text("Workspaces")
+                Text("Layout")
             } footer: {
-                SettingsFooter(
-                    hint: "Windows of other workspaces are parked out of sight and come back when you switch, quit or turn tiling off. ⌘Tab to a window of another workspace switches to it.",
-                    error: model.saveError
-                )
+                SectionFooter("For every display, until you pick another layout with a shortcut.")
             }
+            .disabled(!model.enabled)
 
             Section {
-                if model.assignments.isEmpty {
-                    Text("Apps open wherever you are").foregroundStyle(.secondary)
-                }
-                ForEach(model.assignments) { rule in
-                    HStack {
-                        AppLabel(bundleID: rule.app)
-                        Spacer()
-                        Picker("Workspace", selection: Binding(get: { rule.workspace }, set: { model.setAssignment(rule.id, workspace: $0) })) {
-                            ForEach(model.workspaces.map(\.name), id: \.self) { name in
-                                Text(name).tag(name)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        RemoveButton { model.removeAssignment(rule.id) }
-                    }
-                }
-                Menu {
-                    ForEach(model.assignmentCandidates, id: \.bundleID) { app in
-                        Button(app.name) { model.addAssignment(app.bundleID) }
-                    }
-                    Divider()
-                    Button("Other App…") { model.chooseAppForAssignment() }
-                } label: {
-                    Label("Add App", systemImage: "plus.circle.fill").foregroundStyle(Color.accentColor)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .disabled(model.workspaces.isEmpty)
+                SliderRow(title: "Gap between windows",
+                          value: model.gap, range: TilingModel.spacingRange, step: 2,
+                          onChange: { model.setGap($0) }, onEditingChanged: model.sliderEditing)
+                SliderRow(title: "Margin around the screen",
+                          value: model.padding, range: TilingModel.spacingRange, step: 2,
+                          onChange: { model.setPadding($0) }, onEditingChanged: model.sliderEditing)
             } header: {
-                Text("App Rules")
+                Text("Spacing")
             } footer: {
-                Text("New windows of these apps open in their workspace; opening the app takes you there.")
-                    .font(.caption).foregroundStyle(.secondary)
+                SectionFooter("Windows stay inside the visible area, clear of the menu bar and the Dock.")
             }
+            .disabled(!model.enabled)
 
             Section {
-                if model.floating.isEmpty {
-                    Text("Every app is tiled").foregroundStyle(.secondary)
-                }
-                ForEach(model.floating, id: \.self) { bundleID in
-                    HStack {
-                        AppLabel(bundleID: bundleID)
-                        Spacer()
-                        RemoveButton { model.removeFloating(bundleID) }
-                    }
-                }
-                Menu {
-                    ForEach(model.floatingCandidates, id: \.bundleID) { app in
-                        Button(app.name) { model.addFloating(app.bundleID) }
-                    }
-                } label: {
-                    Label("Add App", systemImage: "plus.circle.fill").foregroundStyle(Color.accentColor)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
+                SliderRow(title: "Visible edges",
+                          value: model.accordionPadding, range: TilingModel.accordionRange, step: 5,
+                          onChange: { model.setAccordionPadding($0) }, onEditingChanged: model.sliderEditing)
+                AccordionPreview(peek: model.accordionPadding)
+                    .frame(height: 70)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             } header: {
-                Text("Floating Apps")
+                Text("Accordion")
             } footer: {
-                Text("Windows of these apps are never tiled: they keep their own size and position.")
-                    .font(.caption).foregroundStyle(.secondary)
+                SectionFooter("How much of the windows behind the front one shows at each side, in the Accordion layout and in workspaces stacked with the accordion shortcut.")
             }
+            .disabled(!model.enabled)
 
-            ForEach(TilingModel.shortcutActions, id: \.group) { group in
-                Section {
-                    ForEach(group.items, id: \.action) { item in
-                        if let shortcut = model.shortcuts.first(where: { $0.action == item.action }) {
-                            ShortcutRow(model: model, shortcut: shortcut)
-                        }
-                    }
-                } header: {
-                    Text(group.group)
-                } footer: {
-                    if group.group == TilingModel.shortcutActions.last?.group {
-                        Text("Click a shortcut and press the keys. Esc cancels, Delete clears.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+            Section {
+                SwitchRow(title: "Pointer follows focus", detail: "The pointer goes to the display that gets the focus, and to its middle when you switch workspace.",
+                          isOn: model.mouseFollowsFocus, set: model.setMouseFollowsFocus)
+            } header: {
+                Text("Focus")
             }
+            .disabled(!model.enabled)
         }
         .formStyle(.grouped)
     }
 }
 
-/// App icon, name and bundle id.
-private struct AppLabel: View {
-    let bundleID: String
+/// A window in a layout picture: the main (or front) one strongly tinted, the others lighter.
+/// Windows of a stack (`stackShadow` set) are painted opaque first, so the ones behind do not
+/// show through the front one, which casts that shadow.
+private func drawCard(_ card: Path, in context: GraphicsContext, front: Bool, tint: Color,
+                      stackShadow: (opacity: Double, radius: CGFloat, y: CGFloat)?) {
+    if let shadow = stackShadow {
+        var shadowed = context
+        if front { shadowed.addFilter(.shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)) }
+        shadowed.fill(card, with: .color(Color(nsColor: .windowBackgroundColor)))
+    }
+    context.fill(card, with: .color(tint.opacity(front ? 0.85 : 0.35)))
+}
+
+/// Three windows as an accordion with the chosen edges, drawn to scale (a 1000 pt wide area).
+private struct AccordionPreview: View {
+    let peek: Int
 
     var body: some View {
-        HStack {
-            if let icon = TilingModel.appIcon(bundleID) {
-                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+        Canvas { context, size in
+            let area = CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8)
+            let scale = area.width / 1000
+            let frames = Layout.accordion(count: 3, focused: 1, in: area, peek: CGFloat(peek) * scale)
+            for index in [0, 2, 1] {
+                let main = index == 1
+                let frame = main ? frames[index] : frames[index].insetBy(dx: 0, dy: 6)
+                drawCard(Path(roundedRect: frame, cornerRadius: 7, style: .continuous), in: context, front: main,
+                         tint: .accentColor, stackShadow: (opacity: 0.25, radius: 4, y: 1.5))
             }
-            Text(TilingModel.appName(bundleID))
-            Text(bundleID).font(.caption).foregroundStyle(.tertiary)
         }
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .frame(maxWidth: 360)
+        .accessibilityLabel("Accordion preview with \(peek) point edges")
     }
 }
 
-private struct WorkspaceRow: View {
-    @ObservedObject var model: TilingModel
-    let workspace: TilingModel.Workspace
+/// The layouts as thumbnails; the gap and margin are drawn to scale with the settings. In a narrow
+/// window the thumbnails shrink, and below that they wrap onto more lines.
+private struct LayoutChooser: View {
+    let selection: LayoutKind
+    let gap: Int
+    let padding: Int
+    let peek: Int
+    let onSelect: (LayoutKind) -> Void
 
+    // Like the Appearance picker of System Settings: no glass of its own inside the form (the
+    // grouped form already sits on the system's Liquid Glass; glass is for floating controls).
     var body: some View {
-        HStack(spacing: 10) {
-            TextField("Name", text: Binding(get: { workspace.name }, set: { model.rename(workspace.id, to: $0) }))
-                .textFieldStyle(.roundedBorder)
-                .labelsHidden()
-                .frame(width: 90)
-            ShortcutCap(model: model, keys: workspace.switchKeys, field: .switchKeys(workspace.id))
-            ShortcutCap(model: model, keys: workspace.moveKeys, field: .moveKeys(workspace.id))
-            Spacer()
-            RemoveButton { model.removeWorkspace(workspace.id) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { options(compact: false) }
+            HStack(spacing: 6) { options(compact: true) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 6)], spacing: 6) { options(compact: true) }
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
     }
-}
 
-private struct ShortcutRow: View {
-    @ObservedObject var model: TilingModel
-    let shortcut: TilingModel.Shortcut
-
-    var body: some View {
-        LabeledContent(shortcut.title) {
-            ShortcutCap(model: model, keys: shortcut.keys, field: .shortcut(shortcut.action))
-        }
-    }
-}
-
-/// A key cap showing a shortcut; clicking it records a new one.
-private struct ShortcutCap: View {
-    @ObservedObject var model: TilingModel
-    let keys: String
-    let field: TilingModel.Field
-
-    var body: some View {
-        HStack(spacing: 6) {
-            KeyCap(text: model.capturing == field ? "Press keys…" : (keys.isEmpty ? "None" : RemapTarget.label(keys)),
-                   width: 150, placeholder: keys.isEmpty, active: model.capturing == field) {
-                model.capturing == field ? model.stopCapture() : model.startCapture(field)
+    @ViewBuilder
+    private func options(compact: Bool) -> some View {
+        ForEach(LayoutKind.allCases, id: \.self) { kind in
+            LayoutOption(kind: kind, selected: kind == selection, compact: compact, gap: gap, padding: padding, peek: peek) {
+                onSelect(kind)
             }
-            WarningBadge(text: model.isDuplicate(keys) ? "This shortcut is used more than once" : nil)
+            .help(Self.help(kind))
         }
+    }
+
+    private static func help(_ kind: LayoutKind) -> String {
+        switch kind {
+        case .tall: return "Main window on the left, the others stacked on the right"
+        case .wide: return "Main window on top, the others side by side below"
+        case .columns: return "One column per window"
+        case .monocle: return "Every window full screen, one above the other"
+        case .accordion: return "Windows stacked on top of each other, the ones behind peeking out at the sides"
+        }
+    }
+}
+
+/// One layout: its picture and name on a softly filled tile, ringed with the accent color when chosen.
+private struct LayoutOption: View {
+    let kind: LayoutKind
+    let selected: Bool
+    let compact: Bool
+    let gap: Int
+    let padding: Int
+    let peek: Int
+    let action: () -> Void
+
+    private static let corner: CGFloat = 16
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                LayoutThumbnail(kind: kind, gap: gap, padding: padding, peek: peek, selected: selected, compact: compact)
+                    .frame(width: compact ? 60 : 84, height: compact ? 40 : 54)
+                Text(kind.displayName)
+                    .font((compact ? Font.caption : Font.callout).weight(selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 8)
+            .padding(.bottom, 7)
+            .contentShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .modifier(OptionBackground(selected: selected, corner: Self.corner))
+        .accessibilityLabel(kind.displayName)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct OptionBackground: ViewModifier {
+    let selected: Bool
+    let corner: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
+        content
+            .background(shape.fill(selected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
+            .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: selected ? 2 : 1))
+    }
+}
+
+/// A small picture of a display with the layout's windows on it. The display and the windows
+/// share concentric rounded corners; the main (or focused) window is filled with the accent
+/// color, the others are lighter, gray when the layout is not the chosen one. Gap and margin
+/// are drawn to scale, exaggerated so a few points still show; the accordion's edges are
+/// widened enough to read, and its windows behind are drawn shorter, as a stack.
+private struct LayoutThumbnail: View {
+    let kind: LayoutKind
+    let gap: Int
+    let padding: Int
+    let peek: Int
+    let selected: Bool
+    /// The smaller thumbnail of a narrow window: gap and margin are drawn smaller too.
+    let compact: Bool
+
+    var body: some View {
+        let scale: CGFloat = compact ? 0.1 : 0.15
+        let inset = padding == 0 ? 0 : max(1.5, CGFloat(padding) * scale)
+        let spacing = gap == 0 ? 0 : max(2.5, CGFloat(gap) * scale)
+        let screenCorner: CGFloat = 9
+        Canvas { context, size in
+            let margin = 4 + inset
+            let area = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
+            let count = kind == .monocle ? 1 : 3
+            let frames = Layout.frames(kind, weights: Array(repeating: 1, count: count), in: area, gap: spacing, ratio: TilingConfig.defaultMasterRatio,
+                                       focused: 1, peek: max(compact ? 8 : 12, CGFloat(peek) * 0.35))
+            let order = kind == .accordion ? [0, 2, 1] : Array(frames.indices)
+            let corner = max(2.5, screenCorner - margin)
+            let tint = selected ? Color.accentColor : Color.secondary
+            for index in order {
+                let main = kind == .accordion ? index == 1 : index == 0
+                let frame = kind == .accordion && !main ? frames[index].insetBy(dx: 0, dy: 5) : frames[index]
+                drawCard(Path(roundedRect: frame, cornerRadius: corner, style: .continuous), in: context, front: main,
+                         tint: tint, stackShadow: kind == .accordion ? (opacity: 0.28, radius: 2.5, y: 1) : nil)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: screenCorner, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+        )
     }
 }

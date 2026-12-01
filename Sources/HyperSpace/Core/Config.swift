@@ -29,6 +29,16 @@ struct RawConfig: Decodable {
         var dragModifier: String?
         var buttons: [Button]?
     }
+    /// Sliders along the left and right edges of the trackpad, and actions on its corners.
+    struct Trackpad: Decodable {
+        var edgeSliders: Bool?
+        var leftEdge: String?
+        var rightEdge: String?
+        var topEdge: String?
+        var bottomEdge: String?
+        /// Corner name (`topLeft`, …) → action, run by a double tap there.
+        var corners: [String: String]?
+    }
     struct Button: Decodable {
         var button: Int
         var modifiers: String?
@@ -41,9 +51,22 @@ struct RawConfig: Decodable {
         var padding: Double?
         var masterRatio: Double?
         var floating: [String]?
+        var floatingWindows: [FloatingWindow]?
         var workspaces: [Workspace]?
         var assign: [Assignment]?
         var mouseFollowsFocus: Bool?
+        var scratchpad: Scratchpad?
+        var accordionPadding: Double?
+    }
+    /// Size of scratchpad windows, as fractions of the display.
+    struct Scratchpad: Decodable {
+        var width: Double?
+        var height: Double?
+    }
+    /// Windows whose title contains `title`, of `app` (bundle id) or of any app.
+    struct FloatingWindow: Decodable {
+        var app: String?
+        var title: String
     }
     /// Windows of `app` (bundle id) open in workspace `workspace` (name or number).
     struct Assignment: Decodable {
@@ -56,54 +79,87 @@ struct RawConfig: Decodable {
         var switchKeys: String?
         /// Shortcut that moves the focused window there.
         var move: String?
+        /// The display the workspace is pinned to: "main", a number (1 = main display, then
+        /// left to right), or the monitor's name or UUID.
+        var display: String?
 
         enum CodingKeys: String, CodingKey {
-            case name, move
+            case name, move, display
             case switchKeys = "switch"
         }
     }
 
     var keyboard: Keyboard?
     var mouse: Mouse?
+    var trackpad: Trackpad?
     var tiling: Tiling?
 }
 
 /// Lookup tables consumed by the event tap. Indexed by `slot(code, mods)`,
 /// so matching an event is a single array read with no hashing or allocation.
-struct TapConfig {
-    static let keySlots = 128 << 4
-    static let buttonSlots = 32 << 4
+struct TapConfig: Equatable {
+    static let defaultReverseScroll = false
+    /// Virtual key codes are below 128, mouse button numbers below 32.
+    static let keyCodeCount = 128
+    static let buttonCount = 32
+    /// `Modifiers` fits in 4 bits: a slot is the code shifted left by them, plus the modifiers.
+    private static let modifierBits = 4
+    static let keySlots = keyCodeCount << modifierBits
+    static let buttonSlots = buttonCount << modifierBits
 
     var keyTable = [Int16](repeating: -1, count: keySlots)
     var buttonTable = [Int16](repeating: -1, count: buttonSlots)
     var actions: [Action] = []
     /// Carrier key code → index in `carriers` (-1 when the key is not a carrier).
-    var carrierTable = [Int8](repeating: -1, count: 128)
+    var carrierTable = [Int8](repeating: -1, count: keyCodeCount)
     var carriers: [Carrier] = []
-    var reverseScroll = false
+    var reverseScroll = TapConfig.defaultReverseScroll
     var dragModifier: Modifiers?
     /// Caps lock is remapped: keep the caps lock state off (see `CapsLock`).
     var suppressCapsLock = false
+    /// The trackpad edge sliders or corners are on: pointer moves are watched, to hold the
+    /// pointer still while a slider or a corner tap is in progress (`EventTap.setPointerHeld`).
+    var holdsPointer = false
+    /// A trackpad corner has an action: clicks are watched, to drop the ones a tap there
+    /// makes with tap to click (`EventTap.setCornerClicksHeld`).
+    var holdsCornerClicks = false
 
     static func slot(_ code: Int, _ mods: Modifiers) -> Int {
-        code << 4 | Int(mods.rawValue)
+        code << modifierBits | Int(mods.rawValue)
     }
 
     mutating func bindKey(_ combo: KeyCombo, _ action: Action) {
-        actions.append(action)
-        keyTable[Self.slot(Int(combo.keyCode), combo.modifiers)] = Int16(actions.count - 1)
+        Self.bind(action, in: &keyTable, at: Self.slot(Int(combo.keyCode), combo.modifiers), actions: &actions)
     }
 
     mutating func bindButton(_ button: Int, _ mods: Modifiers, _ action: Action) {
-        actions.append(action)
-        buttonTable[Self.slot(button, mods)] = Int16(actions.count - 1)
+        Self.bind(action, in: &buttonTable, at: Self.slot(button, mods), actions: &actions)
+    }
+
+    /// Puts `action` in a table slot. A slot already taken keeps its place in `actions` and
+    /// gets the new action (the last binding wins) instead of leaving an action nobody reaches.
+    private static func bind(_ action: Action, in table: inout [Int16], at slot: Int, actions: inout [Action]) {
+        if table[slot] >= 0 {
+            actions[Int(table[slot])] = action
+        } else {
+            actions.append(action)
+            table[slot] = Int16(actions.count - 1)
+        }
     }
 
     /// A key remapped (in HID) onto `keyCode` that the tap turns into a combination.
-    struct Carrier {
+    struct Carrier: Equatable {
         let modifiers: Modifiers
         /// Pressed together with the modifiers; nil for modifier-only combinations (held instead).
         let keyCode: UInt16?
+    }
+
+    /// The same config with the key of every combination typed on the key `layout` gives it
+    /// (a symbol such as "-" sits elsewhere on other layouts).
+    func translated(_ layout: (UInt16) -> UInt16) -> TapConfig {
+        var copy = self
+        copy.carriers = carriers.map { Carrier(modifiers: $0.modifiers, keyCode: $0.keyCode.map(layout)) }
+        return copy
     }
 
     mutating func addCarrier(keyCode: UInt16, _ carrier: Carrier) {
@@ -123,15 +179,24 @@ struct TapConfig {
             add(.flagsChanged)
         }
         if carriers.contains(where: { $0.keyCode == nil }) {
-            // Held combination modifiers also apply to clicks (e.g. ⌃⌥⇧-click).
+            // Held combination modifiers also apply to clicks (e.g. ⌃⌥⇧-click), to the drag
+            // between a press and its release, and to the wheel.
             add(.leftMouseDown); add(.leftMouseUp); add(.rightMouseDown); add(.rightMouseUp)
             add(.otherMouseDown); add(.otherMouseUp)
+            add(.leftMouseDragged); add(.rightMouseDragged); add(.otherMouseDragged)
+            add(.scrollWheel)
         }
         if buttonTable.contains(where: { $0 >= 0 }) {
             add(.otherMouseDown); add(.otherMouseUp)
         }
         if reverseScroll {
             add(.scrollWheel)
+        }
+        if holdsPointer {
+            add(.mouseMoved)
+        }
+        if holdsCornerClicks {
+            add(.leftMouseDown); add(.leftMouseUp); add(.rightMouseDown); add(.rightMouseUp)
         }
         if dragModifier != nil {
             add(.leftMouseDown); add(.leftMouseDragged); add(.leftMouseUp)
@@ -141,19 +206,141 @@ struct TapConfig {
     }
 }
 
-struct TilingConfig {
-    var enabled = true
-    var layout = LayoutKind.columns
-    var gap: CGFloat = 8
-    var padding: CGFloat = 8
-    var masterRatio: CGFloat = 0.55
+struct TilingConfig: Equatable {
+    /// The defaults of every option, shared by the config parser and the settings pages.
+    static let defaultEnabled = true
+    static let defaultLayout = LayoutKind.columns
+    static let defaultGap: CGFloat = 8
+    static let defaultPadding: CGFloat = 8
+    static let defaultMasterRatio: CGFloat = 0.55
+    /// What the config accepts (and the settings sliders offer) for the gap and the padding.
+    static let spacingRange: ClosedRange<CGFloat> = 0...64
+    /// The share of the screen the master area takes.
+    static let ratioRange: ClosedRange<CGFloat> = 0.1...0.9
+    static let defaultMouseFollowsFocus = true
+    static let defaultScratchpadSize = CGSize(width: 0.6, height: 0.7)
+    static let defaultAccordionPadding: CGFloat = 30
+    static let accordionPaddingRange: ClosedRange<CGFloat> = 0...200
+    /// Scratchpad windows' width and height, as fractions of the display.
+    static let scratchpadRange: ClosedRange<CGFloat> = 0.2...1
+
+    var enabled = TilingConfig.defaultEnabled
+    var layout = TilingConfig.defaultLayout
+    var gap = TilingConfig.defaultGap
+    var padding = TilingConfig.defaultPadding
+    var masterRatio = TilingConfig.defaultMasterRatio
     var floating: Set<String> = []
-    /// Workspace names; empty means a single implicit workspace.
+    var floatingWindows: [FloatingWindowRule] = []
+    /// Workspace names. The window manager adds unnamed ones so that every display has one:
+    /// empty means one implicit workspace per display.
     var workspaces: [String] = []
     /// Bundle id → workspace index for windows to open in.
     var assignments: [String: Int] = [:]
+    /// Workspace index → the display it is pinned to (see `ScreenInfo.pinned`).
+    var pins: [Int: String] = [:]
     /// Moving the focus to another display brings the pointer along.
-    var mouseFollowsFocus = true
+    var mouseFollowsFocus = TilingConfig.defaultMouseFollowsFocus
+    /// Scratchpad windows' size, as fractions of the display's visible area.
+    var scratchpadSize = TilingConfig.defaultScratchpadSize
+    /// Accordion layout: how much of the windows behind the focused one shows on each side.
+    var accordionPadding = TilingConfig.defaultAccordionPadding
+    /// Workspace index → the shortcut that shows it, as written in the config (the last one wins).
+    var switchKeys: [Int: String] = [:]
+}
+
+/// Windows that float by title (a dialog, an app's own settings), of one app or any.
+struct FloatingWindowRule: Hashable {
+    var app: String?
+    /// Case-insensitive substring of the window title.
+    var title: String
+
+    func matches(app bundleID: String?, title windowTitle: String?) -> Bool {
+        guard app == nil || app == bundleID, let windowTitle, !title.isEmpty else { return false }
+        return windowTitle.range(of: title, options: .caseInsensitive) != nil
+    }
+}
+
+extension TilingConfig {
+    /// A number option as written in the file (or read by Settings): limited to `range`, the
+    /// default when missing.
+    static func value(_ value: Double?, _ range: ClosedRange<CGFloat>, _ fallback: CGFloat) -> CGFloat {
+        value.map { CGFloat($0).clamped(to: range) } ?? fallback
+    }
+
+    /// A title rule as written in the file or typed in Settings: dropped when its title is
+    /// empty; an empty app means any app.
+    static func floatingRule(app: String?, title: String) -> FloatingWindowRule? {
+        guard !title.isEmpty else { return nil }
+        return FloatingWindowRule(app: app?.nilIfEmpty, title: title)
+    }
+
+    /// The name of a workspace: the one given, or its 1-based position when none (or empty).
+    static func workspaceName(_ name: String?, at index: Int) -> String {
+        name?.nilIfEmpty ?? "\(index + 1)"
+    }
+
+    /// The workspace an app rule points at among `names`: by name, else by 1-based number.
+    static func workspaceIndex(_ text: String, names: [String]) -> Int? {
+        names.firstIndex(of: text) ?? Int(text).map { $0 - 1 }.flatMap { names.indices.contains($0) ? $0 : nil }
+    }
+
+    /// Whether a window floats: its app is floating, or a title rule matches it.
+    func floats(app bundleID: String?, title: String?) -> Bool {
+        if let bundleID, floating.contains(bundleID) { return true }
+        return floatingWindows.contains { $0.matches(app: bundleID, title: title) }
+    }
+}
+
+/// What sliding a finger along an edge of the trackpad changes.
+enum EdgeAction: String, CaseIterable, ConfigNamed {
+    case volume
+    case brightness
+    /// The right and left arrow keys: seeks a video forward or back, moves an editor's playhead.
+    case seek
+    case none
+}
+
+/// A corner of the trackpad, as written in the config.
+enum TrackpadCorner: String, CaseIterable {
+    case topLeft, topRight, bottomLeft, bottomRight
+}
+
+/// The edge sliders of the trackpad (one finger slid up or down along the left or right edge)
+/// and its corners (an action run by a double tap with one finger).
+struct TrackpadConfig: Equatable {
+    static let defaultEdgeSliders = false
+    static let defaultLeftEdge = EdgeAction.brightness
+    static let defaultRightEdge = EdgeAction.volume
+    static let defaultTopEdge = EdgeAction.none
+    static let defaultBottomEdge = EdgeAction.none
+
+    var edgeSliders = TrackpadConfig.defaultEdgeSliders
+    var leftEdge = TrackpadConfig.defaultLeftEdge
+    var rightEdge = TrackpadConfig.defaultRightEdge
+    var topEdge = TrackpadConfig.defaultTopEdge
+    var bottomEdge = TrackpadConfig.defaultBottomEdge
+    /// Only corners with an action (`none` leaves a corner out).
+    var corners: [TrackpadCorner: Action] = [:]
+
+    /// Whether any edge does something.
+    var slidersActive: Bool { edgeSliders && [leftEdge, rightEdge, topEdge, bottomEdge].contains { $0 != .none } }
+    /// Whether the sliders or a corner do something: with nothing to do the trackpads are not watched.
+    var isActive: Bool { slidersActive || !corners.isEmpty }
+
+    /// An edge as written in the file: `fallback` when missing or empty, nil when unknown.
+    static func edge(_ text: String?, default fallback: EdgeAction) -> EdgeAction? {
+        guard let text, !text.isEmpty else { return fallback }
+        return EdgeAction(configText: text)
+    }
+}
+
+extension RawConfig.Remap {
+    /// The remap rules with `hyperKey` first, as the remap to "hyper" on every keyboard it is
+    /// shorthand for (the config and the Keyboard page read it the same way).
+    static func withHyperKey(_ remaps: [RawConfig.Remap], hyperKey: String?) -> [RawConfig.Remap] {
+        guard let hyperKey, !hyperKey.isEmpty else { return remaps }
+        return [RawConfig.Remap(from: hyperKey, to: "hyper", keyboard: nil)] + remaps
+    }
 }
 
 /// Validated, compiled configuration.
@@ -161,18 +348,61 @@ struct Config {
     var remaps: [RemapRule] = []
     var tap = TapConfig()
     var tiling = TilingConfig()
+    var trackpad = TrackpadConfig()
 
     static func load(from url: URL) throws -> Config {
         let data = try Data(contentsOf: url)
+        // A blank file is an empty config, as it is for the settings (`ConfigWriter.parseFile`).
+        if ConfigWriter.isBlank(data) { return try Config(RawConfig()) }
         let raw: RawConfig
         do {
             raw = try JSONDecoder().decode(RawConfig.self, from: data)
-        } catch let DecodingError.dataCorrupted(context) {
-            throw ConfigError("invalid JSON: \(context.underlyingError?.localizedDescription ?? context.debugDescription)")
-        } catch {
-            throw ConfigError("invalid config: \(error)")
+        } catch let error as DecodingError {
+            throw ConfigError(Self.describe(error))
         }
         return try Config(raw)
+    }
+
+    /// A decoding error in the words of the file: where, and what was expected
+    /// ("keyboard.bindings[3].keys: expected text").
+    static func describe(_ error: DecodingError) -> String {
+        func path(_ codingPath: [CodingKey]) -> String {
+            codingPath.reduce("") { text, key in
+                if let index = key.intValue { return text + "[\(index)]" }
+                return text.isEmpty ? key.stringValue : text + "." + key.stringValue
+            }
+        }
+        func expected(_ type: Any.Type) -> String {
+            switch type {
+            case is String.Type: return "text"
+            case is Bool.Type: return "true or false"
+            case is Int.Type, is Double.Type, is CGFloat.Type: return "a number"
+            case is [Any].Type: return "a list"
+            default:
+                let name = "\(type)"
+                return name.hasPrefix("Array") ? "a list" : "an object"
+            }
+        }
+        func at(_ context: DecodingError.Context) -> String {
+            let where_ = path(context.codingPath)
+            return where_.isEmpty ? "" : where_ + ": "
+        }
+        switch error {
+        case .dataCorrupted(let context):
+            if context.codingPath.isEmpty {
+                return "invalid JSON: \(context.underlyingError?.localizedDescription ?? context.debugDescription)"
+            }
+            return "\(at(context))\(context.debugDescription)"
+        case .typeMismatch(let type, let context):
+            return "\(at(context))expected \(expected(type))"
+        case .valueNotFound(let type, let context):
+            return "\(at(context))expected \(expected(type)), found null"
+        case .keyNotFound(let key, let context):
+            let parent = path(context.codingPath)
+            return "\(parent.isEmpty ? "" : parent + ": ")missing \"\(key.stringValue)\""
+        @unknown default:
+            return "invalid config: \(error)"
+        }
     }
 
     init(_ raw: RawConfig) throws {
@@ -184,6 +414,7 @@ struct Config {
             let combo = try KeyCombo.parse(keys)
             boundKeyCodes.insert(combo.keyCode)
             tap.bindKey(combo, action)
+            if case .workspace(let index) = action { tiling.switchKeys[index] = keys }
         }
         for binding in keyboard?.bindings ?? [] {
             try bind(binding.keys, try Action.parse(binding.action))
@@ -194,43 +425,81 @@ struct Config {
         if let mouse = raw.mouse {
             try parseMouse(mouse)
         }
-
-        // `hyperKey` is shorthand for a remap to "hyper" on every keyboard.
-        var rawRemaps = keyboard?.remap ?? []
-        if let name = keyboard?.hyperKey, !name.isEmpty {
-            rawRemaps.insert(RawConfig.Remap(from: name, to: "hyper", keyboard: nil), at: 0)
+        if let trackpad = raw.trackpad {
+            try parseTrackpad(trackpad)
         }
-        let parsed = try rawRemaps.map { remap -> (from: UInt64, to: RemapTarget, target: KeyboardTarget) in
-            guard let from = KeyCodes.lookup(remap.from)?.hidUsage else { throw ConfigError("unknown key '\(remap.from)' in remap") }
+        tap.holdsPointer = self.trackpad.isActive
+        tap.holdsCornerClicks = !self.trackpad.corners.isEmpty
+
+        let rawRemaps = RawConfig.Remap.withHyperKey(keyboard?.remap ?? [], hyperKey: keyboard?.hyperKey)
+        let parsed = try rawRemaps.map { remap -> (from: KeyInfo, to: RemapTarget, target: KeyboardTarget) in
+            guard let from = KeyCodes.lookup(remap.from) else { throw ConfigError("unknown key '\(remap.from)' in remap") }
             return (from, try RemapTarget.parse(remap.to), KeyboardTarget(remap.keyboard))
         }
 
-        var usedHID = Set(parsed.map(\.from))
-        for case let (_, .key(hid), _) in parsed { usedHID.insert(hid) }
-        var pool = CarrierPool(excludingHID: usedHID, keyCodes: boundKeyCodes)
-        for (from, to, target) in parsed {
-            switch to {
+        // A carrier must not share its HID usage or its key code with any key the config
+        // uses: the tap tells keys apart by key code, and some keys share one (`print_screen`
+        // and F13, `scroll_lock` and F14, `pause` and F15).
+        var usedHID = Set<UInt64>()
+        var usedCodes = boundKeyCodes
+        for item in parsed {
+            usedHID.insert(item.from.hidUsage)
+            // A hex source ("0x46") has no key code of its own: the one of the key with its usage.
+            if let code = item.from.keyCode ?? KeyCodes.keyCode(forHID: item.from.hidUsage) { usedCodes.insert(code) }
+            if case .key(let hid) = item.to {
+                usedHID.insert(hid)
+                if let code = KeyCodes.keyCode(forHID: hid) { usedCodes.insert(code) }
+            }
+        }
+        var pool = CarrierPool(excludingHID: usedHID, keyCodes: usedCodes)
+        for item in parsed {
+            switch item.to {
             case .key(let hid):
-                remaps.append(RemapRule(from: from, to: hid, target: target))
+                remaps.append(RemapRule(from: item.from.hidUsage, to: hid, target: item.target))
             case .combination(let mods, let keyCode, _):
-                let (carrier, isNew) = try pool.carrier(for: "\(mods.rawValue)-\(keyCode.map(String.init) ?? "")")
-                if isNew { tap.addCarrier(keyCode: carrier.keyCode!, .init(modifiers: mods, keyCode: keyCode)) }
-                remaps.append(RemapRule(from: from, to: carrier.hidUsage!, target: target))
+                let (carrier, carrierCode, isNew) = try pool.carrier(for: "\(mods.rawValue)-\(keyCode.map(String.init) ?? "")")
+                if isNew { tap.addCarrier(keyCode: carrierCode, .init(modifiers: mods, keyCode: keyCode)) }
+                remaps.append(RemapRule(from: item.from.hidUsage, to: carrier.hidUsage, target: item.target))
             }
         }
         let capsLock = KeyCodes.lookup("caps_lock")?.hidUsage
         tap.suppressCapsLock = remaps.contains { $0.from == capsLock }
     }
 
+    private mutating func parseTrackpad(_ raw: RawConfig.Trackpad) throws {
+        func edge(_ text: String?, _ fallback: EdgeAction, _ key: String) throws -> EdgeAction {
+            guard let action = TrackpadConfig.edge(text, default: fallback) else {
+                throw ConfigError("\(key) must be volume, brightness, seek or none (got '\(text ?? "")')")
+            }
+            return action
+        }
+        trackpad.edgeSliders = raw.edgeSliders ?? TrackpadConfig.defaultEdgeSliders
+        trackpad.leftEdge = try edge(raw.leftEdge, TrackpadConfig.defaultLeftEdge, "leftEdge")
+        trackpad.rightEdge = try edge(raw.rightEdge, TrackpadConfig.defaultRightEdge, "rightEdge")
+        trackpad.topEdge = try edge(raw.topEdge, TrackpadConfig.defaultTopEdge, "topEdge")
+        trackpad.bottomEdge = try edge(raw.bottomEdge, TrackpadConfig.defaultBottomEdge, "bottomEdge")
+        for (name, text) in raw.corners ?? [:] {
+            guard let corner = TrackpadCorner(rawValue: name) else {
+                throw ConfigError("unknown trackpad corner '\(name)' (topLeft, topRight, bottomLeft or bottomRight)")
+            }
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let action = try Action.parse(text)
+            if action != .none { trackpad.corners[corner] = action }
+        }
+    }
+
     private mutating func parseMouse(_ mouse: RawConfig.Mouse) throws {
-        tap.reverseScroll = mouse.reverseScroll ?? false
+        tap.reverseScroll = mouse.reverseScroll ?? TapConfig.defaultReverseScroll
         if let drag = mouse.dragModifier, !drag.isEmpty {
-            tap.dragModifier = try Modifiers.parse(drag)
+            let modifiers = try Modifiers.parse(drag)
+            // No modifier at all ("+") would make every plain click a window drag.
+            guard !modifiers.isEmpty else { throw ConfigError("dragModifier names no modifier (got '\(drag)')") }
+            tap.dragModifier = modifiers
         }
         for button in mouse.buttons ?? [] {
             // 0 and 1 are left/right click: remapping them would make the mouse unusable.
-            guard (2..<32).contains(button.button) else {
-                throw ConfigError("mouse button must be between 2 and 31 (got \(button.button))")
+            guard (2..<TapConfig.buttonCount).contains(button.button) else {
+                throw ConfigError("mouse button must be between 2 and \(TapConfig.buttonCount - 1) (got \(button.button))")
             }
             tap.bindButton(button.button, try Modifiers.parse(button.modifiers ?? ""), try Action.parse(button.action))
         }
@@ -239,25 +508,36 @@ struct Config {
     /// Fills `tiling` and returns the workspace shortcuts to bind.
     private mutating func parseTiling(_ raw: RawConfig.Tiling) throws -> [(String, Action)] {
         var shortcuts: [(String, Action)] = []
-        tiling.enabled = raw.enabled ?? true
+        typealias Defaults = TilingConfig
+        let clamped = TilingConfig.value
+        tiling.enabled = raw.enabled ?? Defaults.defaultEnabled
         if let layout = raw.layout {
-            guard let kind = LayoutKind(rawValue: layout.lowercased()) else { throw ConfigError("unknown layout '\(layout)'") }
+            guard let kind = LayoutKind(configText: layout) else { throw ConfigError("unknown layout '\(layout)'") }
             tiling.layout = kind
         }
-        tiling.gap = CGFloat(max(0, raw.gap ?? 8))
-        tiling.padding = CGFloat(max(0, raw.padding ?? 8))
-        tiling.masterRatio = CGFloat(min(0.9, max(0.1, raw.masterRatio ?? 0.55)))
+        tiling.gap = clamped(raw.gap, Defaults.spacingRange, Defaults.defaultGap)
+        tiling.padding = clamped(raw.padding, Defaults.spacingRange, Defaults.defaultPadding)
+        tiling.masterRatio = clamped(raw.masterRatio, Defaults.ratioRange, Defaults.defaultMasterRatio)
         tiling.floating = Set(raw.floating ?? [])
-        tiling.mouseFollowsFocus = raw.mouseFollowsFocus ?? true
+        tiling.floatingWindows = (raw.floatingWindows ?? []).compactMap { TilingConfig.floatingRule(app: $0.app, title: $0.title) }
+        tiling.mouseFollowsFocus = raw.mouseFollowsFocus ?? Defaults.defaultMouseFollowsFocus
+        tiling.accordionPadding = clamped(raw.accordionPadding, Defaults.accordionPaddingRange, Defaults.defaultAccordionPadding)
+        tiling.scratchpadSize = CGSize(width: clamped(raw.scratchpad?.width, Defaults.scratchpadRange, Defaults.defaultScratchpadSize.width),
+                                       height: clamped(raw.scratchpad?.height, Defaults.scratchpadRange, Defaults.defaultScratchpadSize.height))
         for (index, workspace) in (raw.workspaces ?? []).enumerated() {
-            tiling.workspaces.append(workspace.name.flatMap { $0.isEmpty ? nil : $0 } ?? "\(index + 1)")
+            tiling.workspaces.append(TilingConfig.workspaceName(workspace.name, at: index))
             if let keys = workspace.switchKeys, !keys.isEmpty { shortcuts.append((keys, .workspace(index))) }
             if let keys = workspace.move, !keys.isEmpty { shortcuts.append((keys, .moveToWorkspace(index))) }
+            if let display = workspace.display?.trimmingCharacters(in: .whitespaces), !display.isEmpty {
+                tiling.pins[index] = display
+            }
         }
         let names = tiling.workspaces
+        if let twice = names.enumerated().first(where: { names.firstIndex(of: $0.element) != $0.offset }) {
+            throw ConfigError("two workspaces are named '\(twice.element)'")
+        }
         for rule in raw.assign ?? [] {
-            guard let index = names.firstIndex(of: rule.workspace)
-                    ?? Int(rule.workspace).map({ $0 - 1 }).flatMap({ names.indices.contains($0) ? $0 : nil }) else {
+            guard let index = TilingConfig.workspaceIndex(rule.workspace, names: names) else {
                 throw ConfigError("app rule for \(rule.app): no workspace named '\(rule.workspace)'")
             }
             tiling.assignments[rule.app] = index

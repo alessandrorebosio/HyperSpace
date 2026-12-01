@@ -10,12 +10,18 @@ enum KeyboardTarget: Equatable {
     /// Case-insensitive substring of the keyboard's product name ("Magic Keyboard", "USB Receiver").
     case product(String)
 
+    /// The config texts of the generic targets.
+    static let allText = "all"
+    static let builtInText = "builtin"
+    static let externalText = "external"
+
     init(_ text: String?) {
-        switch text?.lowercased() {
-        case nil, "", "all": self = .all
-        case "builtin", "built-in", "internal": self = .builtIn
-        case "external": self = .external
-        default: self = .product(text!)
+        guard let text else { self = .all; return }
+        switch text.lowercased() {
+        case "", Self.allText: self = .all
+        case Self.builtInText, "built-in", "internal": self = .builtIn
+        case Self.externalText: self = .external
+        default: self = .product(text)
         }
     }
 
@@ -66,12 +72,11 @@ final class KeyboardRemapper {
     private var rules: [RemapRule] = []
     /// While set, every keyboard sends its physical keys (used to capture keys in the editor).
     private var suspended = false
-    private var notifyPort: IONotificationPortRef?
-    private var iterator: io_iterator_t = 0
-    private var wakeObserver: NSObjectProtocol?
+    private var deviceWatcher: DeviceWatcher?
+    private let resyncDebouncers = [Debouncer(delay: 0.3), Debouncer(delay: 1.5)]
 
     init() {
-        watchKeyboards()
+        deviceWatcher = DeviceWatcher(matching: "IOHIDEventService") { [weak self] in self?.keyboardsChanged() }
     }
 
     func apply(_ rules: [RemapRule]) {
@@ -126,60 +131,37 @@ final class KeyboardRemapper {
             let desired = suspended ? NSArray() : Self.mapping(rules, product: product, builtIn: keyboard.builtIn)
             let current = IOHIDServiceClientCopyProperty(service, Self.mappingKey) as? NSArray ?? []
             guard !current.isEqual(desired) else { continue }
-            IOHIDServiceClientSetProperty(service, Self.mappingKey, desired as CFArray)
+            guard IOHIDServiceClientSetProperty(service, Self.mappingKey, desired as CFArray) else {
+                log.error("keyboard '\(product, privacy: .public)': cannot set \(desired.count) mapping(s)")
+                continue
+            }
             log.info("keyboard '\(product, privacy: .public)': \(desired.count) mapping(s)")
         }
     }
 
-    private static func mapping(_ rules: [RemapRule], product: String, builtIn: Bool) -> NSArray {
+    static func mapping(_ rules: [RemapRule], product: String, builtIn: Bool) -> NSArray {
         var bySource: [UInt64: (specificity: Int, to: UInt64)] = [:]
         for rule in rules where rule.target.matches(product: product, builtIn: builtIn) {
             if let existing = bySource[rule.from], existing.specificity > rule.target.specificity { continue }
             bySource[rule.from] = (rule.target.specificity, rule.to)
         }
-        return bySource.keys.sorted().map { from in
+        return bySource.sorted { $0.key < $1.key }.map { from, mapping in
             [
                 "HIDKeyboardModifierMappingSrc": NSNumber(value: from),
-                "HIDKeyboardModifierMappingDst": NSNumber(value: bySource[from]!.to),
+                "HIDKeyboardModifierMappingDst": NSNumber(value: mapping.to),
             ] as NSDictionary
         } as NSArray
     }
 
-    private func watchKeyboards() {
-        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
-        notifyPort = port
-        IONotificationPortSetDispatchQueue(port, .main)
-
-        let result = IOServiceAddMatchingNotification(
-            port, kIOFirstMatchNotification, IOServiceMatching("IOHIDEventService"),
-            { refcon, iterator in
-                KeyboardRemapper.drain(iterator)
-                guard let refcon else { return }
-                Unmanaged<KeyboardRemapper>.fromOpaque(refcon).takeUnretainedValue().keyboardsChanged()
-            },
-            Unmanaged.passUnretained(self).toOpaque(), &iterator
-        )
-        // The notification only arms once the iterator has been drained.
-        if result == KERN_SUCCESS { Self.drain(iterator) }
-
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.keyboardsChanged() }
-    }
-
-    /// The HID service client shows up shortly after the IOKit registry entry.
+    /// The HID service client shows up shortly after the IOKit registry entry: one look soon
+    /// and one later. A keyboard is several services and every HID device matches, so a burst
+    /// of them (a hub plugged in, a wake) is one pair of looks, not one pair each.
     private func keyboardsChanged() {
-        for delay in [0.3, 1.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        for debouncer in resyncDebouncers {
+            debouncer.schedule { [weak self] in
                 self?.sync()
                 self?.onKeyboardsChanged?()
             }
-        }
-    }
-
-    private static func drain(_ iterator: io_iterator_t) {
-        while case let service = IOIteratorNext(iterator), service != 0 {
-            IOObjectRelease(service)
         }
     }
 }

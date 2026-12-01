@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 
 /// Back/forward that works in every app, whatever the keyboard layout or language.
 ///
@@ -11,14 +10,20 @@ import ApplicationServices
 /// 3. Otherwise a native back/forward mouse button, handled by Chrome, Firefox, Electron
 ///    and JetBrains apps on their own.
 enum Navigation {
-    private struct Shortcut {
+    /// A menu item's shortcut as Accessibility reports it.
+    struct Shortcut {
         let char: String
-        /// kAXMenuItemModifier* bits: 1 shift, 2 option, 4 control, 8 no command.
+        /// `kAXMenuItemModifier*` bits (HIServices/AXRoleConstants.h).
         let modifiers: Int
+
+        /// ⌘ is implied unless `noCommand` is set.
+        static let shift = 1 << 0
+        static let control = 1 << 2
+        static let noCommand = 1 << 3
     }
 
     /// How a Back or Forward menu item can be recognized.
-    private struct Matcher {
+    struct Matcher {
         let shortcuts: [Shortcut]
         let identifiers: Set<String>
         /// Lowercased titles in common languages; only items with a shortcut qualify.
@@ -32,32 +37,43 @@ enum Navigation {
         }
     }
 
-    private static let backMatcher = Matcher(
-        shortcuts: [Shortcut(char: "[", modifiers: 0), Shortcut(char: "-", modifiers: 4 | 8)],
+    /// ⌘[ / ⌘] and the ⌃- / ⌃⇧- of some editors.
+    static let backMatcher = Matcher(
+        shortcuts: [Shortcut(char: "[", modifiers: 0),
+                    Shortcut(char: "-", modifiers: Shortcut.control | Shortcut.noCommand)],
         identifiers: ["Back", "goBack:", "GoBack"],
         titles: ["back", "go back", "indietro", "vai indietro", "zurück", "précédent", "retour", "atrás", "anterior", "terug", "tillbaka"]
     )
-    private static let forwardMatcher = Matcher(
-        shortcuts: [Shortcut(char: "]", modifiers: 0), Shortcut(char: "-", modifiers: 1 | 4 | 8)],
+    static let forwardMatcher = Matcher(
+        shortcuts: [Shortcut(char: "]", modifiers: 0),
+                    Shortcut(char: "-", modifiers: Shortcut.shift | Shortcut.control | Shortcut.noCommand)],
         identifiers: ["Forward", "goForward:", "GoForward"],
         titles: ["forward", "go forward", "avanti", "vai avanti", "vorwärts", "suivant", "avancer", "adelante", "siguiente", "vooruit", "framåt"]
     )
-    private static let xcode = (back: try! KeyCombo.parse("ctrl+cmd+left"), forward: try! KeyCombo.parse("ctrl+cmd+right"))
+    /// ⌃⌘← / ⌃⌘→.
+    private static let xcode = (back: try? KeyCombo.parse("ctrl+cmd+left"), forward: try? KeyCombo.parse("ctrl+cmd+right"))
 
+    /// The menu bar is searched here, off the main thread: one AX call per menu item, up to
+    /// 0.3 s each for a slow app. The cache and its pruning are confined to this queue.
+    private static let queue = DispatchQueue(label: "HyperSpace.navigate", qos: .userInitiated)
     /// Menu items found per app, so the menu bar is searched once.
     private static var cache: [pid_t: [Bool: AXUIElement]] = [:]
     private static var lastPruned = Date.distantPast
 
+    /// Main thread.
     static func perform(back: Bool) {
         guard let app = NSWorkspace.shared.frontmostApplication else { return }
         log.debug("navigate \(back ? "back" : "forward", privacy: .public) in \(app.bundleIdentifier ?? "?", privacy: .public)")
         if app.bundleIdentifier == "com.apple.dt.Xcode" {
-            KeyEmitter.post(back ? xcode.back : xcode.forward)
+            if let combo = back ? xcode.back : xcode.forward { KeyEmitter.post(combo) }
             return
         }
-        if pressMenuItem(of: app.processIdentifier, back: back) { return }
-        log.debug("navigate: no menu item, posting mouse button")
-        Pointer.navigationButton(back: back)
+        let pid = app.processIdentifier
+        queue.async {
+            if pressMenuItem(of: pid, back: back) { return }
+            log.debug("navigate: no menu item, posting mouse button")
+            Pointer.navigationButton(back: back)
+        }
     }
 
     private static func pressMenuItem(of pid: pid_t, back: Bool) -> Bool {
@@ -65,7 +81,7 @@ enum Navigation {
         if let item = cache[pid]?[back] {
             let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
             log.debug("navigate: cached menu item press -> \(result.rawValue)")
-            if result != .invalidUIElement && result != .cannotComplete { return true }
+            if pressed(result) { return true }
             cache[pid]?[back] = nil // the app rebuilt its menus
         }
         let app = AXUIElementCreateApplication(pid)
@@ -81,10 +97,18 @@ enum Navigation {
             log.debug("navigate: no Back/Forward menu item")
             return false
         }
-        cache[pid, default: [:]][back] = item
         let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
         log.debug("navigate: menu item \(AX.string(item, kAXTitleAttribute) ?? "?", privacy: .public) press -> \(result.rawValue)")
+        guard pressed(result) else { return false }
+        cache[pid, default: [:]][back] = item
         return true
+    }
+
+    /// Whether a press went through, the same rule for a cached item and a new one: anything
+    /// but success (a stale element, a press the app did not complete, an item that cannot
+    /// be pressed) falls back to the mouse button, and the item is not kept.
+    static func pressed(_ result: AXError) -> Bool {
+        result == .success
     }
 
     /// Depth-first through menu bar items, menus, items and submenus. Each element costs
@@ -111,8 +135,8 @@ enum Navigation {
     private static func pruneCache() {
         guard Date().timeIntervalSince(lastPruned) > 300 else { return }
         lastPruned = Date()
-        let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
-        cache = cache.filter { running.contains($0.key) }
+        // Off the main thread: whether the process still exists, without AppKit.
+        cache = cache.filter { kill($0.key, 0) == 0 }
     }
 }
 
@@ -121,7 +145,7 @@ private func CoreDockSendNotification(_ notification: CFString, _ unknown: Int32
 
 /// Mission Control family, triggered through the Dock (works even when their
 /// keyboard shortcuts are disabled or changed).
-enum SystemAction: String {
+enum SystemAction: String, ConfigNamed {
     case missionControl = "mission_control"
     case appWindows = "app_windows"
     case showDesktop = "show_desktop"
@@ -137,6 +161,14 @@ enum SystemAction: String {
     }
 }
 
+/// NX_SYSDEFINED events (IOKit/hidsystem/IOLLEvent.h): the media, volume and brightness keys
+/// arrive as their subtype NX_SUBTYPE_AUX_CONTROL_BUTTONS; other subtypes come from the mouse.
+enum SystemDefinedEvent {
+    /// The event type (14), as a CGEvent reports it.
+    static let type = UInt32(NSEvent.EventType.systemDefined.rawValue)
+    static let mediaKeySubtype: Int16 = 8
+}
+
 /// Media keys, posted as the same system-defined events the keyboard sends.
 enum MediaKey: String {
     case playPause = "play_pause"
@@ -145,6 +177,28 @@ enum MediaKey: String {
     case volumeUp = "volume_up"
     case volumeDown = "volume_down"
     case mute
+    /// The display's brightness: the built-in one and Apple displays (not other monitors).
+    case brightnessUp = "brightness_up"
+    case brightnessDown = "brightness_down"
+
+    /// A name as written in the config, in any case; the key names `next_track` and
+    /// `previous_track` are accepted for `next` and `previous`.
+    init?(configText text: String) {
+        switch text.lowercased() {
+        case "next_track": self = .next
+        case "previous_track": self = .previous
+        case let name: self.init(rawValue: name)
+        }
+    }
+
+    /// Whether holding its shortcut presses it again and again: the keys that move in steps.
+    /// The others toggle or skip, and would flap or run through the tracks.
+    var repeats: Bool {
+        switch self {
+        case .volumeUp, .volumeDown, .brightnessUp, .brightnessDown: return true
+        case .playPause, .next, .previous, .mute: return false
+        }
+    }
 
     /// NX_KEYTYPE_* from IOKit/hidsystem/ev_keymap.h.
     private var keyType: Int {
@@ -152,6 +206,8 @@ enum MediaKey: String {
         case .volumeUp: return 0
         case .volumeDown: return 1
         case .mute: return 7
+        case .brightnessUp: return 2
+        case .brightnessDown: return 3
         case .playPause: return 16
         case .next: return 19
         case .previous: return 20
@@ -163,35 +219,13 @@ enum MediaKey: String {
             let state = down ? 0xA00 : 0xB00
             let event = NSEvent.otherEvent(
                 with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state)),
-                timestamp: 0, windowNumber: 0, context: nil, subtype: 8,
+                timestamp: 0, windowNumber: 0, context: nil, subtype: SystemDefinedEvent.mediaKeySubtype,
                 data1: keyType << 16 | state, data2: -1
             )
-            event?.cgEvent?.post(tap: .cghidEventTap)
-        }
-    }
-}
-
-enum Pointer {
-    /// A native "back" (button 3) or "forward" (button 4) mouse click at the pointer.
-    static func navigationButton(back: Bool) {
-        guard let location = CGEvent(source: nil)?.location else { return }
-        let number: Int64 = back ? 3 : 4
-        for type in [CGEventType.otherMouseDown, .otherMouseUp] {
-            guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location, mouseButton: .center) else { return }
-            event.setIntegerValueField(.mouseEventButtonNumber, value: number)
-            event.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-            event.post(tap: .cghidEventTap)
-        }
-    }
-
-    /// Left click at the current pointer position with modifiers held.
-    static func click(_ mods: Modifiers) {
-        guard let location = CGEvent(source: nil)?.location else { return }
-        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-            guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location, mouseButton: .left) else { return }
-            event.flags = mods.cgFlags
-            event.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-            event.post(tap: .cghidEventTap)
+            guard let cgEvent = event?.cgEvent else { continue }
+            // Ours: let through by the tap, also while the keyboard is locked.
+            cgEvent.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
+            cgEvent.post(tap: .cghidEventTap)
         }
     }
 }

@@ -4,22 +4,103 @@ import Foundation
 /// change, and the file stays hand-readable (stable key order, one line per
 /// binding/remap). The ConfigStore watcher picks the write up and applies it.
 enum ConfigWriter {
-    static func read() -> [String: Any] {
-        guard let data = try? Data(contentsOf: ConfigStore.url),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
-        return root
+    /// The file, `[:]` when it is missing or blank, or nil when it does not parse (the settings
+    /// keep what they show).
+    static func readIfValid() -> [String: Any]? {
+        parseFile(ConfigStore.url).root
     }
 
-    static func update(_ change: (inout [String: Any]) -> Void) throws {
-        var root = read()
+    /// The file's bytes and what they hold: `[:]` when it is missing or blank, nil when it is
+    /// not a JSON object or cannot be read (no permission, say: taking it for an empty one
+    /// would replace everything in it with the next change). The one place the file is read
+    /// and parsed for the settings.
+    static func parseFile(_ url: URL) -> (data: Data?, root: [String: Any]?) {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            return (nil, isMissingFile(error) ? [:] : nil)
+        }
+        if isBlank(data) { return (data, [:]) }
+        return (data, try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    /// Whether a file's bytes are only white space: an empty config, for `Config.load` too.
+    static func isBlank(_ data: Data) -> Bool {
+        String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Whether reading failed because nothing is there, rather than something unreadable.
+    static func isMissingFile(_ error: Error) -> Bool {
+        let error = error as NSError
+        return (error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError)
+            || (error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT))
+    }
+
+    /// One top-level object of `root` ("keyboard", "mouse"…), empty when missing.
+    static func section(_ key: String, of root: [String: Any]) -> [String: Any] {
+        root[key] as? [String: Any] ?? [:]
+    }
+
+    /// Edits one top-level object of `root` in place, creating it when missing.
+    static func edit(_ root: inout [String: Any], section key: String, _ change: (inout [String: Any]) -> Void) {
+        var section = root[key] as? [String: Any] ?? [:]
+        change(&section)
+        root[key] = section
+    }
+
+    /// `save` for a change to a single top-level object.
+    static func save(section key: String, _ change: (inout [String: Any]) -> Void) -> String? {
+        save { edit(&$0, section: key, change) }
+    }
+
+    /// Refusal to edit a file that exists but is not a JSON object: starting from an empty
+    /// one would replace everything the user wrote with the one change.
+    struct SyntaxError: LocalizedError {
+        static let message = "config.json has a syntax error: fix it before changing settings"
+        var errorDescription: String? { Self.message }
+    }
+
+    /// Refusal to edit a file that is there but cannot be read, for the same reason.
+    struct UnreadableError: LocalizedError {
+        var errorDescription: String? { "config.json cannot be read: check its permissions before changing settings" }
+    }
+
+    /// Refusal to write over a file that is no longer as the caller read it (`ifCurrent`).
+    struct StaleError: Error {}
+
+    /// Reads `url`, applies `change` and writes the result, unless nothing changed.
+    /// Throws `SyntaxError` or `UnreadableError`, without writing, when the file is there but
+    /// does not parse or cannot be read, and `StaleError` when `isCurrent` says the file just
+    /// read is not the one the caller knows (its change was made for another).
+    static func update(_ url: URL = ConfigStore.url, ifCurrent isCurrent: (([String: Any]) -> Bool)? = nil,
+                       _ change: (inout [String: Any]) -> Void) throws {
+        // A linked config (dotfiles) is edited where it lives: an atomic write to the link
+        // itself would replace it with a regular file.
+        let url = url.resolvingSymlinksInPath().linkTarget
+        // Read once: parsed to edit, and compared with what would be written.
+        let (current, parsed) = parseFile(url)
+        guard var root = parsed else {
+            if current == nil { throw UnreadableError() }
+            throw SyntaxError()
+        }
+        if let isCurrent, !isCurrent(root) { throw StaleError() }
         change(&root)
-        try (format(root, depth: 0) + "\n").write(to: ConfigStore.url, atomically: true, encoding: .utf8)
+        let text = text(for: root)
+        // Nothing changed: no write, so no reload of the whole config.
+        if let current, String(data: current, encoding: .utf8) == text { return }
+        try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// The file's text for `root` (apart from the write, what `update` saves).
+    static func text(for root: [String: Any]) -> String {
+        format(root, depth: 0) + "\n"
     }
 
     /// `update` for the settings pages: the error message, or nil when saved.
     static func save(_ change: (inout [String: Any]) -> Void) -> String? {
         do {
-            try update(change)
+            try update(ConfigStore.url, change)
             return nil
         } catch {
             return error.localizedDescription
@@ -27,12 +108,13 @@ enum ConfigWriter {
     }
 
     private static let keyOrder = [
-        "keyboard", "mouse", "tiling",
+        "keyboard", "mouse", "trackpad", "tiling",
         "hyperKey", "remap", "bindings",
         "keys", "from", "to", "button", "modifiers", "action",
         "reverseScroll", "dragModifier", "buttons",
-        "enabled", "layout", "gap", "padding", "masterRatio", "mouseFollowsFocus", "floating", "workspaces", "assign",
-        "name", "switch", "move", "app", "workspace",
+        "edgeSliders", "leftEdge", "rightEdge", "topEdge", "bottomEdge", "corners", "topLeft", "topRight", "bottomLeft", "bottomRight",
+        "enabled", "layout", "gap", "padding", "masterRatio", "accordionPadding", "mouseFollowsFocus", "scratchpad", "floating", "floatingWindows", "workspaces", "assign",
+        "name", "switch", "move", "display", "app", "title", "workspace",
     ]
 
     private static func rank(_ key: String, depth: Int) -> Int {

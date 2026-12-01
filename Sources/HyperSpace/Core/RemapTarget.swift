@@ -12,8 +12,11 @@ enum RemapTarget: Equatable {
     case combination(Modifiers, keyCode: UInt16?, keyName: String?)
 
     static func parse(_ text: String) throws -> RemapTarget {
-        let tokens = text.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        guard !tokens.isEmpty, !tokens.contains(where: \.isEmpty) else { throw ConfigError("empty remap target") }
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { throw ConfigError("empty remap target") }
+        // Empty names are kept, to be refused ("ctrl++alt"), as in `KeyCombo` and `Modifiers`.
+        let tokens = text.split(separator: "+", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        guard !tokens.contains(where: \.isEmpty) else { throw ConfigError("a key is missing in remap target '\(text)'") }
 
         if tokens.count == 1, let hid = KeyCodes.lookup(tokens[0])?.hidUsage {
             return .key(hid)
@@ -22,7 +25,7 @@ enum RemapTarget: Equatable {
         var keyCode: UInt16?
         var keyName: String?
         for token in tokens {
-            if let mod = Modifiers.token(token) ?? Modifiers.modifierKey(token) {
+            if let mod = Modifiers.named(token, keys: true) {
                 mods.formUnion(mod)
                 continue
             }
@@ -39,7 +42,8 @@ enum RemapTarget: Equatable {
         return .combination(mods, keyCode: keyCode, keyName: keyName)
     }
 
-    private static func singleModifierKey(_ mods: Modifiers) -> String? {
+    /// The left key of a single generic modifier; nil for none or several.
+    static func singleModifierKey(_ mods: Modifiers) -> String? {
         switch mods {
         case .cmd: return "left_command"
         case .alt: return "left_option"
@@ -63,24 +67,28 @@ enum RemapTarget: Equatable {
     }
 }
 
-/// Hands out carrier keys for combinations, skipping any key the config uses itself.
+/// Hands out carrier keys for combinations, skipping any key the config uses itself: by HID
+/// usage and by key code (`print_screen`/`scroll_lock`/`pause` share the key code of
+/// F13/F14/F15, and the tap tells keys apart by key code only).
 struct CarrierPool {
     private static let candidates = ["f20", "f19", "f18", "f17", "f16", "f15", "f14", "f13"]
+    private typealias Key = (info: KeyInfo, keyCode: UInt16)
     private var free: [Key]
     private var assigned: [String: Key] = [:]
 
     init(excludingHID usedHID: Set<UInt64>, keyCodes usedCodes: Set<UInt16>) {
-        free = Self.candidates.compactMap { KeyCodes.lookup($0) }.filter { key in
-            !usedHID.contains(key.hidUsage!) && !usedCodes.contains(key.keyCode!)
-        }
+        free = Self.candidates.compactMap { name -> Key? in
+            guard let key = KeyCodes.lookup(name), let code = key.keyCode else { return nil }
+            return (key, code)
+        }.filter { !usedHID.contains($0.info.hidUsage) && !usedCodes.contains($0.keyCode) }
     }
 
     /// The same combination always shares one carrier.
-    mutating func carrier(for id: String) throws -> (key: Key, isNew: Bool) {
-        if let key = assigned[id] { return (key, false) }
-        guard !free.isEmpty else { throw ConfigError("too many different combinations (at most 8)") }
+    mutating func carrier(for id: String) throws -> (key: KeyInfo, keyCode: UInt16, isNew: Bool) {
+        if let key = assigned[id] { return (key.info, key.keyCode, false) }
+        guard !free.isEmpty else { throw ConfigError("too many different combinations (at most \(Self.candidates.count))") }
         let key = free.removeFirst()
         assigned[id] = key
-        return (key, true)
+        return (key.info, key.keyCode, true)
     }
 }

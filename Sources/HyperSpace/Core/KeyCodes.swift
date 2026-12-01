@@ -1,14 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// A physical key: its macOS virtual key code (what event taps see, used by
-/// bindings) and its full HID usage, `page << 32 | usage` (used by remapping).
-/// Keys that macOS never turns into key events (media keys, F21–F24) have no key code.
-struct Key {
-    let keyCode: UInt16?
-    let hidUsage: UInt64?
-}
-
+/// A physical key: its names (the first is canonical), its macOS virtual key code (what
+/// event taps see, used by bindings) and its full HID usage, `page << 32 | usage` (used by
+/// remapping). Keys that macOS never turns into key events (media keys, F21–F24) have no key code.
 struct KeyInfo {
     let names: [String]
     let keyCode: UInt16?
@@ -34,15 +29,24 @@ struct KeyInfo {
 enum KeyCodes {
     /// A name from the table, or a raw HID usage for anything else:
     /// "0x39" (keyboard page) or "0xC000000E2" (any page, `page << 32 | usage`).
-    static func lookup(_ name: String) -> Key? {
+    static func lookup(_ name: String) -> KeyInfo? {
         let lowered = name.lowercased()
-        if let key = table[lowered] { return key }
+        if let key = index.byName[lowered] { return key }
         guard lowered.hasPrefix("0x"), let raw = UInt64(lowered.dropFirst(2), radix: 16) else { return nil }
-        return Key(keyCode: nil, hidUsage: raw <= 0xFFFF ? keyboard(raw) : raw)
+        return KeyInfo([lowered], nil, raw <= 0xFFFF ? keyboard(raw) : raw)
     }
 
     private static func keyboard(_ usage: UInt64) -> UInt64 { 0x07 << 32 | usage }
     private static func consumer(_ usage: UInt64) -> UInt64 { 0x0C << 32 | usage }
+
+    /// Titles of groups other code reads (`KeyboardLayout`).
+    static let punctuationGroup = "Punctuation"
+    static let keypadGroup = "Keypad"
+
+    /// The keys of the group titled `title`.
+    static func keys(inGroup title: String) -> [KeyInfo] {
+        groups.first { $0.title == title }?.keys ?? []
+    }
 
     /// Every named key, grouped for menus. The first name of a key is its canonical name.
     static let groups: [(title: String, keys: [KeyInfo])] = [
@@ -71,7 +75,7 @@ enum KeyCodes {
             KeyInfo(["insert", "help"], 0x72, keyboard(0x49)),
             KeyInfo(["application", "menu"], 0x6E, keyboard(0x65)),
         ]),
-        ("Punctuation", [
+        (punctuationGroup, [
             KeyInfo(["minus", "-"], 0x1B, keyboard(0x2D)),
             KeyInfo(["equal", "="], 0x18, keyboard(0x2E)),
             KeyInfo(["left_bracket", "["], 0x21, keyboard(0x2F)),
@@ -124,7 +128,7 @@ enum KeyCodes {
             KeyInfo(["right_command", "right_cmd"], 0x36, keyboard(0xE7)),
             KeyInfo(["fn", "globe"], 0x3F, 0xFF << 32 | 0x03),
         ]),
-        ("Keypad", [
+        (keypadGroup, [
             KeyInfo(["keypad_0"], 0x52, keyboard(0x62)), KeyInfo(["keypad_1"], 0x53, keyboard(0x59)),
             KeyInfo(["keypad_2"], 0x54, keyboard(0x5A)), KeyInfo(["keypad_3"], 0x55, keyboard(0x5B)),
             KeyInfo(["keypad_4"], 0x56, keyboard(0x5C)), KeyInfo(["keypad_5"], 0x57, keyboard(0x5D)),
@@ -162,146 +166,58 @@ enum KeyCodes {
         ]),
     ]
 
-    private static let table: [String: Key] = {
-        var table: [String: Key] = [:]
+    /// The lookup tables, built in one pass over `groups`.
+    private static let index: (byName: [String: KeyInfo], canonical: [String: String],
+                               nameByKeyCode: [UInt16: String], keyCodeByHID: [UInt64: UInt16]) = {
+        var byName: [String: KeyInfo] = [:]
+        var canonical: [String: String] = [:]
+        var nameByKeyCode: [UInt16: String] = [:]
+        var keyCodeByHID: [UInt64: UInt16] = [:]
         for (_, keys) in groups {
             for key in keys {
-                for name in key.names { table[name] = Key(keyCode: key.keyCode, hidUsage: key.hidUsage) }
+                for alias in key.names {
+                    byName[alias] = key
+                    canonical[alias] = key.name
+                }
+                if let code = key.keyCode {
+                    if nameByKeyCode[code] == nil { nameByKeyCode[code] = key.name }
+                    if keyCodeByHID[key.hidUsage] == nil { keyCodeByHID[key.hidUsage] = code }
+                }
             }
         }
-        return table
-    }()
-
-    private static let canonicalNames: [String: String] = {
-        var names: [String: String] = [:]
-        for (_, keys) in groups {
-            for key in keys { for alias in key.names { names[alias] = key.name } }
-        }
-        return names
+        return (byName, canonical, nameByKeyCode, keyCodeByHID)
     }()
 
     /// "[" → "left_bracket", "esc" → "escape"; unknown names are returned as they are.
     static func canonicalName(_ name: String) -> String {
-        canonicalNames[name.lowercased()] ?? name
+        index.canonical[name.lowercased()] ?? name
     }
-
-    private static let namesByKeyCode: [UInt16: String] = {
-        var names: [UInt16: String] = [:]
-        for (_, keys) in groups {
-            for key in keys { if let code = key.keyCode, names[code] == nil { names[code] = key.name } }
-        }
-        return names
-    }()
 
     /// Canonical name of the key that produced an event with this virtual key code.
     static func name(forKeyCode code: UInt16) -> String? {
-        namesByKeyCode[code]
-    }
-}
-
-struct Modifiers: OptionSet, Hashable {
-    let rawValue: UInt8
-
-    static let cmd = Modifiers(rawValue: 1 << 0)
-    static let alt = Modifiers(rawValue: 1 << 1)
-    static let ctrl = Modifiers(rawValue: 1 << 2)
-    static let shift = Modifiers(rawValue: 1 << 3)
-    static let hyper: Modifiers = [.cmd, .alt, .ctrl, .shift]
-    static let meh: Modifiers = [.alt, .ctrl, .shift]
-
-    init(rawValue: UInt8) { self.rawValue = rawValue }
-
-    init(_ flags: CGEventFlags) {
-        var mods: Modifiers = []
-        if flags.contains(.maskCommand) { mods.insert(.cmd) }
-        if flags.contains(.maskAlternate) { mods.insert(.alt) }
-        if flags.contains(.maskControl) { mods.insert(.ctrl) }
-        if flags.contains(.maskShift) { mods.insert(.shift) }
-        self = mods
+        index.nameByKeyCode[code]
     }
 
-    var cgFlags: CGEventFlags {
-        var flags: CGEventFlags = []
-        if contains(.cmd) { flags.insert(.maskCommand) }
-        if contains(.alt) { flags.insert(.maskAlternate) }
-        if contains(.ctrl) { flags.insert(.maskControl) }
-        if contains(.shift) { flags.insert(.maskShift) }
-        return flags
+    /// The virtual key code of the key with this HID usage, if macOS has one for it.
+    static func keyCode(forHID usage: UInt64) -> UInt16? {
+        index.keyCodeByHID[usage]
     }
 
-    static func token(_ token: String) -> Modifiers? {
-        switch token.lowercased() {
-        case "cmd", "command", "⌘": return .cmd
-        case "alt", "opt", "option", "⌥": return .alt
-        case "ctrl", "control", "⌃": return .ctrl
-        case "shift", "⇧": return .shift
-        case "hyper": return .hyper
-        case "meh": return .meh
-        default: return nil
+    /// The physical modifier keys by virtual key code, and the modifier each produces: the
+    /// `left_` and `right_` keys of the table (`command`, `option`, `control`, `shift`).
+    static let modifierKeyCodes: [UInt16: Modifiers] = {
+        var result: [UInt16: Modifiers] = [:]
+        let sides: [(name: String, modifier: Modifiers)] = [("command", .cmd), ("option", .alt), ("control", .ctrl), ("shift", .shift)]
+        for (name, modifier) in sides {
+            for side in ["left", "right"] {
+                if let code = lookup("\(side)_\(name)")?.keyCode { result[code] = modifier }
+            }
         }
-    }
+        return result
+    }()
 
-    /// The modifier a physical modifier key produces ("left_shift" → .shift).
-    static func modifierKey(_ name: String) -> Modifiers? {
-        switch name.lowercased() {
-        case "left_command", "right_command", "left_cmd", "right_cmd": return .cmd
-        case "left_option", "right_option", "left_alt", "right_alt": return .alt
-        case "left_control", "right_control": return .ctrl
-        case "left_shift", "right_shift": return .shift
-        default: return nil
-        }
-    }
-
-    /// Config text, e.g. "ctrl+alt".
-    var configText: String {
-        [(Modifiers.ctrl, "ctrl"), (.alt, "alt"), (.shift, "shift"), (.cmd, "cmd")]
-            .filter { contains($0.0) }.map(\.1).joined(separator: "+")
-    }
-
-    /// Config text for these modifiers plus an optional key: "hyper", "meh+1",
-    /// "ctrl+alt+left", "cmd+space".
-    func text(key: String?) -> String {
-        let prefix = self == .hyper ? "hyper" : self == .meh ? "meh" : configText
-        guard let key else { return prefix }
-        return prefix.isEmpty ? key : "\(prefix)+\(key)"
-    }
-
-    /// ⌃⌥⇧⌘ in macOS menu order.
-    var symbols: String {
-        (contains(.ctrl) ? "⌃" : "") + (contains(.alt) ? "⌥" : "") + (contains(.shift) ? "⇧" : "") + (contains(.cmd) ? "⌘" : "")
-    }
-
-    /// Parses a modifier-only list such as "ctrl+alt". Empty string means no modifiers.
-    static func parse(_ text: String) throws -> Modifiers {
-        var mods: Modifiers = []
-        for part in text.split(separator: "+") {
-            let token = part.trimmingCharacters(in: .whitespaces)
-            guard let mod = Modifiers.token(token) else { throw ConfigError("unknown modifier '\(token)'") }
-            mods.formUnion(mod)
-        }
-        return mods
-    }
-}
-
-struct KeyCombo: Equatable {
-    let keyCode: UInt16
-    let modifiers: Modifiers
-
-    /// Parses "hyper+h", "cmd+shift+return", "cmd+-" (the last token is the key).
-    static func parse(_ text: String) throws -> KeyCombo {
-        let tokens = text.split(separator: "+", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-        guard let name = tokens.last, !name.isEmpty, let key = KeyCodes.lookup(name) else {
-            throw ConfigError("unknown key in '\(text)'")
-        }
-        guard let keyCode = key.keyCode else {
-            throw ConfigError("'\(name)' can be remapped but not used in a shortcut")
-        }
-        var mods: Modifiers = []
-        for token in tokens.dropLast() {
-            guard let mod = Modifiers.token(token) else { throw ConfigError("unknown modifier '\(token)' in '\(text)'") }
-            mods.formUnion(mod)
-        }
-        return KeyCombo(keyCode: keyCode, modifiers: mods)
-    }
+    /// The keys macOS reports as a change of flags, never as a key press: the modifier keys,
+    /// caps lock and fn. A shortcut cannot have one as its key.
+    static let flagKeyCodes: Set<UInt16> = Set(modifierKeyCodes.keys)
+        .union(["caps_lock", "fn"].compactMap { lookup($0)?.keyCode })
 }

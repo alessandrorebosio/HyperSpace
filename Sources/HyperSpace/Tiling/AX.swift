@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 
 /// Maps an AX window element to its CGWindowID. Private but stable for a decade
 /// (used by yabai, Amethyst, AeroSpace, Rectangle); avoids Screen Recording.
@@ -8,9 +7,14 @@ private func _AXUIElementGetWindow(_ element: AXUIElement, _ id: UnsafeMutablePo
 
 /// Thin, allocation-light helpers over the Accessibility C API.
 enum AX {
+    /// How long (seconds) an app has to answer an AX call: a hung or busy app must not hold
+    /// up the window manager for long (the system default is 6 s).
+    static let messagingTimeout: Float = 0.5
+
     static let systemWide: AXUIElement = {
         let element = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(element, 0.3)
+        // On the system-wide element this is the timeout of every element.
+        AXUIElementSetMessagingTimeout(element, AX.messagingTimeout)
         return element
     }()
 
@@ -29,8 +33,7 @@ enum AX {
     }
 
     static func element(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        guard let value = value(element, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return (value as! AXUIElement)
+        asElement(value(element, attribute))
     }
 
     static func elements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
@@ -38,27 +41,77 @@ enum AX {
     }
 
     static func position(_ element: AXUIElement) -> CGPoint? {
-        guard let value = value(element, kAXPositionAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        point(value(element, kAXPositionAttribute))
+    }
+
+    static func size(_ element: AXUIElement) -> CGSize? {
+        size(value(element, kAXSizeAttribute))
+    }
+
+    /// Position and size in one round trip.
+    static func frame(_ element: AXUIElement) -> CGRect? {
+        let list = values(element, [kAXPositionAttribute, kAXSizeAttribute])
+        // Not answered as a batch: one at a time.
+        return list.flatMap { frame(position: $0[0], size: $0[1]) }
+            ?? position(element).flatMap { origin in size(element).map { CGRect(origin: origin, size: $0) } }
+    }
+
+    /// A frame from the values of the position and size attributes.
+    private static func frame(position: CFTypeRef?, size: CFTypeRef?) -> CGRect? {
+        point(position).flatMap { origin in self.size(size).map { CGRect(origin: origin, size: $0) } }
+    }
+
+    /// The app's focused window.
+    static func focusedWindowID(of app: AXUIElement) -> CGWindowID? {
+        element(app, kAXFocusedWindowAttribute).flatMap(windowID)
+    }
+
+    /// The app's main window.
+    static func mainWindowID(of app: AXUIElement) -> CGWindowID? {
+        element(app, kAXMainWindowAttribute).flatMap(windowID)
+    }
+
+    /// Several attributes in one round trip, in order, a missing one as nil; nil when the app
+    /// does not answer the batch at all.
+    static func values(_ element: AXUIElement, _ attributes: [String]) -> [CFTypeRef?]? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
+              let list = values as [AnyObject]?, list.count == attributes.count else { return nil }
+        // A missing attribute comes back as an AXValue holding its error.
+        return list.map { value in
+            CFGetTypeID(value) == AXValueGetTypeID() && AXValueGetType(value as! AXValue) == .axError ? nil : value
+        }
+    }
+
+    private static func point(_ value: CFTypeRef?) -> CGPoint? {
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         return AXValueGetValue(value as! AXValue, .cgPoint, &point) ? point : nil
     }
 
-    static func size(_ element: AXUIElement) -> CGSize? {
-        guard let value = value(element, kAXSizeAttribute), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+    private static func size(_ value: CFTypeRef?) -> CGSize? {
+        guard let value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
         var size = CGSize.zero
         return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
     }
 
-    static func setPosition(_ element: AXUIElement, _ point: CGPoint) {
-        var point = point
-        guard let value = AXValueCreate(.cgPoint, &point) else { return }
-        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+    private static func asElement(_ value: CFTypeRef?) -> AXUIElement? {
+        guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
     }
 
-    static func setSize(_ element: AXUIElement, _ size: CGSize) {
+    @discardableResult
+    static func setPosition(_ element: AXUIElement, _ point: CGPoint) -> AXError {
+        var point = point
+        guard let value = AXValueCreate(.cgPoint, &point) else { return .failure }
+        return AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+    }
+
+    @discardableResult
+    static func setSize(_ element: AXUIElement, _ size: CGSize) -> AXError {
         var size = size
-        guard let value = AXValueCreate(.cgSize, &size) else { return }
-        AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+        guard let value = AXValueCreate(.cgSize, &size) else { return .failure }
+        return AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
     }
 
     static func setBool(_ element: AXUIElement, _ attribute: String, _ flag: Bool) {
@@ -76,13 +129,78 @@ enum AX {
         return pid
     }
 
-    /// Only regular, movable app windows are tiled: no dialogs, sheets, panels or popovers.
-    static func isStandardWindow(_ element: AXUIElement) -> Bool {
-        guard string(element, kAXRoleAttribute) == kAXWindowRole,
-              string(element, kAXSubroleAttribute) == kAXStandardWindowSubrole else { return false }
+    /// Everything tracking a window needs, read in one go off the main thread.
+    struct WindowProbe {
+        enum Kind {
+            /// A regular, movable app window: tiled.
+            case standard
+            /// A movable dialog (alert, detached panel): floats in its parent's workspace.
+            case dialog
+            /// Not ready yet (no role or subrole): apps fill them in a moment after creating the window.
+            case pending
+            /// Anything else (sheets, popovers, the Finder desktop): left alone.
+            case other
+        }
+
+        let element: AXUIElement
+        let id: CGWindowID?
+        let role: String?
+        let subrole: String?
+        let kind: Kind
+        /// A standard window that behaves as a dialog (see `isDialogLike`).
+        let dialogLike: Bool
+        let title: String?
+        let frame: CGRect?
+        /// The app's main window, the likely parent of a dialog.
+        let mainWindow: CGWindowID?
+
+        /// A kind of element that is never managed (a sheet, a popover, the desktop), unlike a
+        /// window that only cannot be moved right now.
+        var isNeverManaged: Bool {
+            kind == .other && !(role == kAXWindowRole
+                && [kAXStandardWindowSubrole, kAXDialogSubrole, kAXSystemDialogSubrole].contains(subrole ?? ""))
+        }
+    }
+
+    /// `main` is the app's main window ID when the caller already resolved it (once per app
+    /// for a batch); left `nil` it is read here.
+    static func probe(_ element: AXUIElement, pid: pid_t, main resolved: CGWindowID?? = nil) -> WindowProbe {
+        // Everything readable in one round trip (each would be one, and an app slow to answer
+        // makes each slow); one at a time for an app that does not answer the batch.
+        let attributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXTitleAttribute,
+                          kAXCloseButtonAttribute, kAXFullScreenButtonAttribute, kAXZoomButtonAttribute]
+        let list = values(element, attributes) ?? attributes.map { value(element, $0) }
+        let role = list[0] as? String
+        let subrole = list[1] as? String
         var settable: DarwinBoolean = false
-        return AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &settable) == .success
-            && settable.boolValue
+        let movable = AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &settable) == .success && settable.boolValue
+        let kind: WindowProbe.Kind
+        switch (role, subrole) {
+        case (kAXWindowRole, kAXStandardWindowSubrole): kind = movable ? .standard : .other
+        case (kAXWindowRole, kAXDialogSubrole), (kAXWindowRole, kAXSystemDialogSubrole): kind = movable ? .dialog : .other
+        case (nil, _), (kAXWindowRole, nil), (kAXWindowRole, kAXUnknownSubrole): kind = .pending
+        default: kind = .other
+        }
+        let frame = frame(position: list[2], size: list[3])
+        let main = kind == .other ? nil : resolved ?? mainWindowID(of: AXUIElementCreateApplication(pid))
+        return WindowProbe(element: element, id: windowID(element), role: role, subrole: subrole, kind: kind,
+                           dialogLike: kind == .standard && isDialogLike(close: asElement(list[5]), fullScreen: asElement(list[6]),
+                                                                         zoom: asElement(list[7])),
+                           title: kind == .other ? nil : list[4] as? String, frame: frame, mainWindow: main)
+    }
+
+    /// Raises a window above its app's others, without focusing it.
+    static func raise(_ window: AXUIElement) {
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+
+    /// A standard window that is really a dialog, like the Finder's Empty Trash or Copy
+    /// progress: it can be closed but neither zoomed nor made full screen. Windows with no
+    /// title bar buttons at all (borderless terminals) are not dialogs. Takes the window's buttons.
+    static func isDialogLike(close: AXUIElement?, fullScreen: AXUIElement?, zoom: AXUIElement?) -> Bool {
+        guard close != nil, fullScreen == nil else { return false }
+        guard let zoom else { return true }
+        return bool(zoom, kAXEnabledAttribute) == false
     }
 
     /// The window under a screen point (global top-left coordinates).
@@ -94,23 +212,11 @@ enum AX {
         return element(hit, kAXWindowAttribute) ?? element(hit, kAXTopLevelUIElementAttribute)
     }
 
-    /// The pointer in global top-left coordinates.
-    static var pointer: CGPoint {
-        let mouse = NSEvent.mouseLocation
-        return CGPoint(x: mouse.x, y: (NSScreen.screens.first?.frame.height ?? 0) - mouse.y)
-    }
-
-    /// Moves the pointer without freezing it afterwards (a plain warp ignores the mouse briefly).
-    static func warpPointer(to point: CGPoint) {
-        CGWarpMouseCursorPosition(point)
-        CGAssociateMouseAndMouseCursorPosition(1)
-    }
-
     /// Raises a window and makes its app frontmost. Works from a background
     /// accessory app, unlike NSRunningApplication.activate on recent macOS.
     static func focus(_ window: AXUIElement, pid: pid_t) {
         setBool(window, kAXMainAttribute, true)
         setBool(AXUIElementCreateApplication(pid), kAXFrontmostAttribute, true)
-        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        raise(window)
     }
 }
