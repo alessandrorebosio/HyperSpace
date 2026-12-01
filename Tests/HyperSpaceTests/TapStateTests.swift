@@ -157,6 +157,21 @@ private final class Tap {
                 == .postKey(keyCode: space, modifiers: .cmd, down: false, isRepeat: false))
     }
 
+    @Test func comboCarrierRunsTheShortcutItStandsFor() throws {
+        let tap = try state(#"""
+            { "keyboard": { "remap": [ { "from": "caps_lock", "to": "cmd+alt+h" } ],
+                            "bindings": [ { "keys": "cmd+alt+h", "action": "focus left" } ] } }
+            """#)
+        let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
+        #expect(tap.key(code: carrierCode, modifiers: [], down: true, isRepeat: false) == .run(.focus(.left)))
+        #expect(tap.key(code: carrierCode, modifiers: [], down: true, isRepeat: true) == .run(.focus(.left)))
+        #expect(tap.key(code: carrierCode, modifiers: [], down: false, isRepeat: false) == .swallow)
+        // Bindings suspended (Settings records): the key itself is posted.
+        _ = tap.setKeyBindingsSuspended(true)
+        #expect(tap.key(code: carrierCode, modifiers: [], down: true, isRepeat: false)
+                == .postKey(keyCode: UInt16(code("h")), modifiers: [.cmd, .alt], down: true, isRepeat: false))
+    }
+
     @Test func comboCarrierHeldRepeatsItsKeyAsAutorepeat() throws {
         let tap = try state(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "cmd+space" } ] } }"#)
         let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
@@ -164,6 +179,17 @@ private final class Tap {
         // Not a new press each time: an app toggling on ⌘Space would flap.
         #expect(tap.key(code: carrierCode, modifiers: [], down: true, isRepeat: true)
                 == .postKey(keyCode: space, modifiers: .cmd, down: true, isRepeat: true))
+    }
+
+    @Test func disabledKeysAndButtonsAreDroppedWithoutRunning() throws {
+        let tap = try state(#"""
+            { "keyboard": { "bindings": [ { "keys": "cmd+alt+h", "action": "none" } ] },
+              "mouse": { "buttons": [ { "button": 3, "action": "none" } ] } }
+            """#)
+        #expect(tap.key(code: code("h"), modifiers: [.cmd, .alt], down: true, isRepeat: false) == .swallow)
+        #expect(tap.key(code: code("h"), modifiers: [], down: false, isRepeat: false) == .swallow)
+        #expect(tap.button(3, modifiers: [], down: true) == .swallow)
+        #expect(tap.button(3, modifiers: [], down: false) == .swallow)
     }
 
     @Test func buttonsRunAndSwallowTheirRelease() throws {

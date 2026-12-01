@@ -3,7 +3,7 @@ import Foundation
 
 /// State of the Window Rules page: the floating rules (whole apps and titles) and the
 /// scratchpad apps with their shortcuts. Changes go to the file through the shared `TilingModel`.
-final class WindowRulesModel: ObservableObject {
+final class WindowRulesModel: ObservableObject, TilingPage {
     typealias ScratchpadApp = TilingModel.ScratchpadApp
 
     /// Bundle identifiers of apps whose windows are never tiled.
@@ -16,11 +16,6 @@ final class WindowRulesModel: ObservableObject {
     /// The writer the four window pages share.
     weak var store: TilingModel?
 
-    private func edit(_ change: () -> Void) {
-        guard let store else { return change() }
-        store.edit(change)
-    }
-
     /// Every shortcut of the page, for the duplicate check.
     var shortcutKeys: [String] { scratchpadApps.flatMap { [$0.toggleKeys, $0.tileKeys] } }
 
@@ -29,7 +24,8 @@ final class WindowRulesModel: ObservableObject {
     /// Floats every window of an app (the section's *Add App*).
     func addFloating(_ bundleID: String) {
         guard !floating.contains(bundleID) else { return }
-        edit { floating.append(bundleID) }
+        // Checked again inside the edit: a reload that comes first may have added it.
+        edit { if !floating.contains(bundleID) { floating.append(bundleID) } }
     }
 
     func removeFloating(_ bundleID: String) {
@@ -46,7 +42,7 @@ final class WindowRulesModel: ObservableObject {
         let app = floatingDraft.app, title = floatingDraft.trimmedTitle
         guard floatingDraft.canAdd, let rule = TilingConfig.floatingRule(app: app, title: title),
               !floatingWindows.contains(rule) else { return }
-        edit { floatingWindows.append(rule) }
+        edit { if !floatingWindows.contains(rule) { floatingWindows.append(rule) } }
         floatingDraft.title = ""
     }
 

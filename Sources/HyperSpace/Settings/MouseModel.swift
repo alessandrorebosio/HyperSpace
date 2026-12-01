@@ -1,10 +1,10 @@
 import AppKit
 import Combine
 
-/// State of the mouse settings. Every change is written to config.json at once;
+/// State of the mouse settings. Every change is written to the config file at once;
 /// the config watcher then applies it to the event tap.
 final class MouseModel: ObservableObject, FileBackedModel {
-    struct Rule: Identifiable, Equatable {
+    struct Rule: RecordedRule, Equatable {
         var id = UUID()
         /// CGEvent button number: 2 = middle, 3 = back, 4 = forward, …
         var button: Int?
@@ -52,6 +52,9 @@ final class MouseModel: ObservableObject, FileBackedModel {
     }
 
     var sync = FileSync<Snapshot>(SyncedSlice(sections: "mouse"))
+    /// Mappings of the file the page cannot show (no button or no action, written by hand):
+    /// written back as they are, after the others, not dropped by the next change.
+    private var unshownButtons: [[String: Any]] = []
 
     /// `config`: the file as `ConfigWriter.readIfValid()` returns it.
     init(eventTap: EventTap, config: [String: Any]) {
@@ -199,8 +202,16 @@ final class MouseModel: ObservableObject, FileBackedModel {
         capture.begin(field)
         switch field {
         case .button:
-            capture.recorder.start(.otherMouseDown, pausing: .buttons) { [weak self] event in
-                guard let self, event.buttonNumber >= 2, event.buttonNumber < 32 else { return false }
+            capture.recorder.start([.otherMouseDown, .keyDown], pausing: .buttons) { [weak self] event in
+                guard let self else { return false }
+                if event.type == .keyDown {
+                    // Escape alone cancels, as for the action; other keys go on as usual.
+                    let key = KeyCodes.name(forKeyCode: event.keyCode)
+                    guard key.map({ ShortcutRecorder.input(key: $0, modifiers: Modifiers(event.modifierFlags)) }) == .cancel else { return false }
+                    stopCapture()
+                    return true
+                }
+                guard event.buttonNumber >= 2, event.buttonNumber < 32 else { return false }
                 let modifiers = Modifiers(event.modifierFlags)
                 finishCapture { $0.button = event.buttonNumber; $0.modifiers = modifiers; $0.invalidModifiers = nil }
                 return true
@@ -242,21 +253,22 @@ final class MouseModel: ObservableObject, FileBackedModel {
         let reverse = mouse["reverseScroll"] as? Bool ?? TapConfig.defaultReverseScroll
         assignIfChanged(reverse, to: &reverseScroll)
         // In the order of the file: when two rules share a button, the last one wins.
-        var loaded = (mouse["buttons"] as? [[String: Any]] ?? []).map {
+        let entries = mouse["buttons"] as? [[String: Any]] ?? []
+        let shown = { (entry: [String: Any]) in entry["button"] is Int && !((entry["action"] as? String) ?? "").isEmpty }
+        unshownButtons = entries.filter { !shown($0) }
+        let loaded = entries.filter(shown).map {
             let text = $0["modifiers"] as? String ?? ""
             let modifiers = try? Modifiers.parse(text)
             return Rule(button: $0["button"] as? Int, modifiers: modifiers ?? [],
                         action: $0["action"] as? String ?? "", invalidModifiers: modifiers == nil ? text : nil)
         }
-        let ids = reusedIDs(for: loaded.map(\.key), from: rules.map { ($0.key, $0.id) })
-        for index in loaded.indices { loaded[index].id = ids[index] }
-        // A mapping being recorded is not in the file yet: it stays.
-        assignIfChanged(loaded + rules.filter { !$0.isComplete && !ids.contains($0.id) }, to: &rules)
+        // A rule being recorded is not in the file yet: it stays.
+        assignIfChanged(reloaded(loaded, replacing: rules), to: &rules)
         sync.didLoad(config, snapshot)
     }
 
     private var snapshot: Snapshot {
-        Snapshot(reverseScroll: reverseScroll, buttons: rules.filter(\.isComplete).map { rule in
+        Snapshot(reverseScroll: reverseScroll, buttons: rules.filter(\.isComplete).map { rule -> [String: Any] in
             var entry: [String: Any] = ["button": rule.button ?? 0, "action": rule.action]
             if let invalid = rule.invalidModifiers {
                 entry["modifiers"] = invalid
@@ -264,7 +276,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
                 entry["modifiers"] = rule.modifiers.configText
             }
             return entry
-        })
+        } + unshownButtons)
     }
 
     /// Writes what changed since the load: the scroll setting (left out until changed, like

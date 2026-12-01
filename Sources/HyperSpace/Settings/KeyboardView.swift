@@ -60,12 +60,12 @@ private struct KeyboardLockRow: View {
                 .monospacedDigit()
             Spacer(minLength: Metrics.rowGap)
             if model.isKeyboardLocked {
-                Button("Unlock Keyboard") { model.setKeyboardLocked(false) }
+                Button(Wording.unlockKeyboard) { model.setKeyboardLocked(false) }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button("Lock Keyboard") { model.setKeyboardLocked(true) }
+                Button(Wording.lockKeyboard) { model.setKeyboardLocked(true) }
                     // Without the event tap a lock would only claim to be on.
-                    .disabled(permissionMissing)
+                    .disabled(permissionMissing || model.isTapUnavailable)
             }
         }
         .padding(.vertical, 2)
@@ -112,13 +112,13 @@ private struct RuleRow: View {
                    active: capture.field == .to(rule.id)) {
                 model.toggleCapture(.to(rule.id))
             }
-            GroupedChoiceMenu(id: rule.id, help: "Choose from all keys", groups: Self.keyGroups) { model.setTarget($0, for: rule.id) }
+            GroupedChoiceMenu(id: rule.id, help: "Choose from all keys", label: "Choose what \(name) becomes", groups: Self.keyGroups) { model.setTarget($0, for: rule.id) }
                 .equatable()
         }
     }
 
     private var keyboardPicker: some View {
-        Picker("Keyboards", selection: Binding(get: { rule.keyboard }, set: { model.setKeyboard($0, for: rule.id) })) {
+        Picker("Keyboards for the remap of \(name)", selection: Binding(get: { rule.keyboard }, set: { model.setKeyboard($0, for: rule.id) })) {
             ForEach(keyboards, id: \.self) { option in
                 Text(KeyboardModel.keyboardLabel(option)).tag(option)
             }

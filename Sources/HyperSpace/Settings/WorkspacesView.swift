@@ -8,8 +8,8 @@ struct WorkspacesView: View {
     /// The cap being recorded and the shortcuts used twice: a change of either redraws the caps.
     @ObservedObject var capture: FieldCapture<TilingModel.Field>
     @ObservedObject var conflicts: ShortcutConflicts
-    /// The apps running, for the app menu.
-    @ObservedObject var apps: RunningApps
+    /// The apps running, for the app menu (observed by it, not by the page).
+    let apps: RunningApps
 
     var body: some View {
         // Worked out once for both layouts of the list: each row's other names and display choices.
@@ -54,7 +54,7 @@ struct WorkspacesView: View {
                 }
                 ForEach(model.assignments) { rule in
                     AppRuleRow(app: rule.app, remove: { model.removeAssignment(rule.id) }) {
-                        Picker("Workspace", selection: Binding(get: { rule.workspace }, set: { if let id = $0 { model.setAssignment(rule.id, workspace: id) } })) {
+                        Picker("Workspace of \(AppLauncher.name(rule.app))", selection: Binding(get: { rule.workspace }, set: { if let id = $0 { model.setAssignment(rule.id, workspace: id) } })) {
                             ForEach(model.workspaces) { workspace in
                                 Text(workspace.name).tag(Optional(workspace.id))
                             }
@@ -68,8 +68,8 @@ struct WorkspacesView: View {
                 }
             } header: {
                 SectionHeader(title: "App Rules") {
-                    AddAppMenu(candidates: apps.candidates(excluding: model.assignments.map(\.app)), add: model.addAssignment) {
-                        if let bundleID = SettingsPanels.chooseApp(prompt: "Assign") { model.addAssignment(bundleID) }
+                    AddAppMenu(apps: apps, taken: model.assignments.map(\.app), add: model.addAssignment) {
+                        if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addAssignment(bundleID) }
                     }
                     .disabled(model.workspaces.isEmpty)
                     .help(model.workspaces.isEmpty ? "Add a workspace first" : "Open an app's windows in a workspace")

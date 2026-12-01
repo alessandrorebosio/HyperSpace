@@ -189,7 +189,6 @@ final class TilingModel: FileBackedModel {
         options.store = self
         workspaces.store = self
         rules.store = self
-        shortcuts.store = self
         // A capture that ends with nothing recorded: a scratchpad app with no shortcut yet goes
         // (an app without shortcuts is not saved), except the one whose shortcut is recorded
         // next: the same rule as the incomplete rows of the other pages.
@@ -223,7 +222,8 @@ final class TilingModel: FileBackedModel {
     /// "hyper+h" is "cmd+alt+ctrl+shift+h", "esc" is "escape". Bindings the pages do not
     /// show count too.
     func isDuplicate(_ keys: String) -> Bool {
-        !keys.isEmpty && conflicts.duplicates.contains(Self.comboKey(keys))
+        // Most of the time nothing is used twice: no parsing then (every cap asks, on every redraw).
+        !keys.isEmpty && !conflicts.duplicates.isEmpty && conflicts.duplicates.contains(Self.comboKey(keys))
     }
 
     /// Every shortcut of the window pages and of the bindings no page shows, checked again.
@@ -335,6 +335,20 @@ final class TilingModel: FileBackedModel {
 }
 
 extension TilingModel: CaptureModel {}
+
+/// The model of one of the window pages that write through the shared `TilingModel`.
+protocol TilingPage: AnyObject {
+    /// The writer the four window pages share (none in tests).
+    var store: TilingModel? { get }
+}
+
+extension TilingPage {
+    /// Runs `change` as one edit of the file (a deferred reload first, then one write).
+    func edit(_ change: () -> Void) {
+        guard let store else { return change() }
+        store.edit(change)
+    }
+}
 
 /// The shortcuts used more than once on the window pages (as `TilingModel.comboKey`). Its own
 /// object: the pages with shortcut caps observe it, so a duplicate that comes or goes with a

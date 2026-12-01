@@ -5,16 +5,32 @@ import AppKit
 extension WindowManager {
     func addApp(_ app: NSRunningApplication, attempt: Int = 0) {
         let pid = app.processIdentifier
-        guard running, app.activationPolicy == .regular, pid != getpid(), apps[pid] == nil, !app.isTerminated else { return }
-        if let watcher = AppWatcher(app: app, refcon: refcon) {
+        guard running, app.activationPolicy == .regular, pid != getpid(), apps[pid] == nil,
+              !discovery.registering.contains(pid), !app.isTerminated else { return }
+        guard let watcher = AppWatcher(app: app, refcon: refcon) else { return retryAddApp(app, after: attempt) }
+        // Registered on the app's AX queue (each notification waits for the app), and counted
+        // as a lookup: the first look at the running apps waits for it.
+        let run = discovery.run
+        discovery.registering.insert(pid)
+        discovery.pending += 1
+        axQueues.read(pid, { watcher.register() }, then: { [weak self] registered in
+            guard let self, run == discovery.run else { return }
+            discovery.registering.remove(pid)
+            defer { discoveryFinished() }
+            guard running, apps[pid] == nil, !app.isTerminated else { return }
+            guard registered else { return retryAddApp(app, after: attempt) }
+            watcher.attach()
             apps[pid] = watcher
             log.debug("watch \(watcher.appLabel, privacy: .public)")
             discover(watcher)
-        } else if attempt < Self.watchAttempts {
-            if attempt == 0 || attempt == Self.watchAttempts - 1 { note("cannot watch \(app.bundleIdentifier ?? "?") yet (attempt \(attempt + 1))") }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Delay.watchRetry) { [weak self] in
-                self?.addApp(app, attempt: attempt + 1)
-            }
+        })
+    }
+
+    private func retryAddApp(_ app: NSRunningApplication, after attempt: Int) {
+        guard attempt < Self.watchAttempts else { return }
+        if attempt == 0 || attempt == Self.watchAttempts - 1 { note("cannot watch \(app.bundleIdentifier ?? "?") yet (attempt \(attempt + 1))") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Delay.watchRetry) { [weak self] in
+            self?.addApp(app, attempt: attempt + 1)
         }
     }
 
@@ -201,11 +217,14 @@ extension WindowManager {
         scope?.bounds = nil // a new window: what a command read before may lack it
         windowIDs[window.pid, default: []].append(id)
         order.append(id)
-        watcher.watch(element)
+        // A saved window found after the first look (an app reopening a while after login):
+        // its saved order and column now. The first look places all of its own at its end.
+        if restored != nil, !discovery.adopting { applyRestoredLayout() }
+        axQueues.perform(watcher.pid) { watcher.watch(element) }
         // Already the focused one of its app (its focus notification came before it was
         // known, and found no window to follow): followed now.
         if !discovery.adopting, focusState.focusedIn[window.pid] == id, frontmostPID == window.pid { scheduleFocusUpdate() }
-        log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "")")
+        log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "", privacy: .public)")
         return (window, reveals)
     }
 

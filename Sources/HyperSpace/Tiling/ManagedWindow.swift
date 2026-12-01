@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 final class ManagedWindow {
     let id: CGWindowID
@@ -17,6 +18,10 @@ final class ManagedWindow {
     var workspace = 0
     /// Where the window was before its workspace was hidden.
     var hiddenFrame: CGRect?
+    /// Counts the moves we ask of the window (`setFrame`, parking). Read from the app's AX
+    /// queue: a write that follows up on one move (the scratchpad refit) is skipped once
+    /// another move was asked meanwhile.
+    let moves = OSAllocatedUnfairLock(initialState: 0)
     /// Share of the split it is in (stack or columns), changed by resizing.
     var weight: CGFloat = 1
     /// When we last moved it: the moves this causes are ours, not the user's.
@@ -30,7 +35,7 @@ final class ManagedWindow {
     var crossDisplayTarget: CGRect?
     /// Out of the tiling and the workspaces: shown centered above the others on demand.
     var scratchpad = false
-    /// A scratchpad window on screen (it stays there across workspace switches).
+    /// A scratchpad window on screen (a workspace switch hides it).
     var scratchpadShown = false
     /// When it last had the focus: tells which window of its app you work in.
     var focusedAt = Date.distantPast

@@ -46,7 +46,8 @@ extension WindowManager {
         scoped {
             guard running else { return }
             guard let name else {
-                if let window = focused() { toggleScratchpadTiling(window) }
+                // A dialog goes with its window, as with move-to-workspace.
+                if let focused = focused() { toggleScratchpadTiling(focused.parent.flatMap { windows[$0] } ?? focused) }
                 return
             }
             guard let (_, mine) = appWindows(of: name) else { return }
@@ -60,22 +61,26 @@ extension WindowManager {
     }
 
     /// The tracked windows, in tiling order, of the app a scratchpad action names (a bundle id
-    /// or an app name); nil, with a note for the debug report, when no such app is installed.
+    /// or an app name), dialogs left out (they go with their window); nil, with a note for the
+    /// debug report, when no such app is installed.
     private func appWindows(of name: String) -> (bundleID: String, windows: [ManagedWindow])? {
         guard let bundleID = AppLauncher.bundleID(for: name) else {
             note("scratchpad: app not found: \(name)")
             return nil
         }
-        return (bundleID, orderedWindows.filter { $0.bundleID == bundleID })
+        return (bundleID, orderedWindows.filter { $0.bundleID == bundleID && $0.parent == nil })
     }
 
     private func toggleScratchpadTiling(_ window: ManagedWindow) {
         if window.scratchpad {
+            // Read while it is still a scratchpad window: then the display it is on, not the
+            // one showing the workspace it had before, says which workspace you are on.
+            let target = focusedWorkspace ?? window.workspace
             window.scratchpad = false
             window.scratchpadShown = false
             // A hidden one keeps the frame it was parked from: the retile brings a floating
             // window back through it (a tiled one is placed anyway).
-            setWorkspace(focusedWorkspace ?? window.workspace, of: window)
+            setWorkspace(target, of: window)
             log.debug("window \(window.id) (\(window.appLabel, privacy: .public)) back into workspace \(window.workspace)")
             retile()
             focus(window)
@@ -115,8 +120,12 @@ extension WindowManager {
             // centered on what they took, and the other scratchpad windows take it too.
             let element = window.element
             let misses = { (size: CGSize) in !size.isClose(to: frame.size, tolerance: Self.frameTolerance) }
+            // Hidden again or moved meanwhile (within the 0.1 s of the retry): left alone.
+            let moves = window.moves
+            let move = moves.withLock { $0 }
+            let stillOurs = { moves.withLock { $0 } == move }
             axQueues.perform(window.pid, retryAfter: Delay.scratchpadRefit) { [weak self] isRetry in
-                guard var size = AX.size(element) else { return false }
+                guard stillOurs(), var size = AX.size(element) else { return false }
                 // Coming from another display, some apps resize themselves a moment after the
                 // move (a different scale): look again 0.1 s later (the app's queue is free
                 // meanwhile) and ask once more before taking their size as their best.
@@ -132,7 +141,7 @@ extension WindowManager {
                     DispatchQueue.main.async { self?.scratchpadFitted = (target, size) }
                 }
                 let centered = target.centered(size, rounded: true)
-                if !origin.isClose(to: centered.origin, tolerance: Self.frameTolerance) {
+                if stillOurs(), !origin.isClose(to: centered.origin, tolerance: Self.frameTolerance) {
                     AX.setPosition(element, centered.origin)
                 }
                 return false

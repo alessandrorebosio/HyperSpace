@@ -29,7 +29,7 @@ struct RawConfig: Decodable {
         var dragModifier: String?
         var buttons: [Button]?
     }
-    /// Sliders along the left and right edges of the trackpad, and actions on its corners.
+    /// Sliders along the edges of the trackpad, and actions on its corners.
     struct Trackpad: Decodable {
         var edgeSliders: Bool?
         var leftEdge: String?
@@ -130,6 +130,12 @@ struct TapConfig: Equatable {
 
     mutating func bindKey(_ combo: KeyCombo, _ action: Action) {
         Self.bind(action, in: &keyTable, at: Self.slot(Int(combo.keyCode), combo.modifiers), actions: &actions)
+    }
+
+    /// What `combo` runs, if it is bound.
+    func action(for combo: KeyCombo) -> Action? {
+        let index = keyTable[Self.slot(Int(combo.keyCode), combo.modifiers)]
+        return index >= 0 ? actions[Int(index)] : nil
     }
 
     mutating func bindButton(_ button: Int, _ mods: Modifiers, _ action: Action) {
@@ -305,7 +311,7 @@ enum TrackpadCorner: String, CaseIterable {
     case topLeft, topRight, bottomLeft, bottomRight
 }
 
-/// The edge sliders of the trackpad (one finger slid up or down along the left or right edge)
+/// The edge sliders of the trackpad (one finger slid along an edge: left, right, top or bottom)
 /// and its corners (an action run by a double tap with one finger).
 struct TrackpadConfig: Equatable {
     static let defaultEdgeSliders = false
@@ -421,6 +427,11 @@ struct Config {
         }
         if let tiling = raw.tiling {
             for (keys, action) in try parseTiling(tiling) { try bind(keys, action) }
+        }
+        // The last binding on the same keys wins: the overview shows a workspace's shortcut
+        // only while it still switches to it.
+        tiling.switchKeys = tiling.switchKeys.filter { index, keys in
+            (try? KeyCombo.parse(keys)).flatMap { tap.action(for: $0) } == .workspace(index)
         }
         if let mouse = raw.mouse {
             try parseMouse(mouse)

@@ -97,6 +97,8 @@ extension WindowManager {
             defer { scheduleRetile() }
             // Floating and scratchpad windows stay where they are dropped.
             guard running, let id = session.id, let window = windows[id], takesTile(window) else { return }
+            // A tiled window goes to its tile: a point still waiting would land after the retile.
+            dragState.pendingPoint = nil
 
             let bounds = currentBounds()
             switch session.mode {
@@ -104,7 +106,10 @@ extension WindowManager {
                 // Dropping a tiled window onto another one swaps them (as `swap` does, across
                 // displays too); dropping it on another display moves it into the workspace
                 // shown there.
-                if let target = visible(bounds, tiledOnly: true).first(where: { $0.0.id != id && $0.1.contains(point) }) {
+                // Under the pointer, the one in front (overlapping tiles: an accordion, monocle).
+                let under = visible(bounds, tiledOnly: true).filter { $0.0.id != id && $0.1.contains(point) }
+                let front = under.count > 1 ? WindowList.onScreen().map(\.id) : []
+                if let target = under.min(by: { (front.firstIndex(of: $0.0.id) ?? .max) < (front.firstIndex(of: $1.0.id) ?? .max) }) {
                     exchange(window, target.0)
                 } else if let screen = currentScreens().first(where: { $0.frame.contains(point) }),
                           let workspace = displayed[screen.id], workspace != window.workspace {

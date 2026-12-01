@@ -22,7 +22,8 @@ struct DragSession {
 /// Event-driven tiling window manager with virtual workspaces.
 ///
 /// - Window lifecycle comes from AX observers and NSWorkspace notifications; the only poll
-///   is `DisplayMonitor`'s, every few seconds, for displays asleep or on another input.
+///   is `DisplayMonitor`'s, every few seconds with two or more displays, for displays asleep or
+///   on another input.
 /// - Which windows are visible (current Space, not minimized, app not hidden) and where
 ///   they are is read from one `CGWindowListCopyWindowInfo` call per retile, which needs
 ///   no Screen Recording permission as long as window titles are not requested.
@@ -158,6 +159,8 @@ final class WindowManager {
         static let focusRetry: TimeInterval = 0.15
         /// Some apps put a new window on screen a moment after announcing it.
         static let newWindowSettle: TimeInterval = 0.25
+        /// An app launched less than this ago is still opening (its windows are new ones).
+        static let recentLaunch: TimeInterval = 30
         /// Apps resize themselves for the new display's scale a moment after a move across displays.
         static let crossDisplaySettle: [TimeInterval] = [0.3, 0.8]
         /// macOS relocates the windows of a removed display a moment after saying it is gone.
@@ -182,7 +185,9 @@ final class WindowManager {
         static let scratchpadRefit: TimeInterval = 0.1
     }
 
-    /// At least one workspace per display, even when fewer are configured.
+    /// At least one workspace per display, even when fewer are configured. Every display
+    /// connected counts, those `DisplayMonitor` leaves out too: a monitor asleep for a while
+    /// keeps its workspace (and the windows in it) for when it wakes.
     var workspaceCount: Int { max(1, config.workspaces.count, NSScreen.screens.count) }
 
     func name(of workspace: Int) -> String {
@@ -348,7 +353,10 @@ final class WindowManager {
         observe(NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in self?.rescan() }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.displaysChanged() }
+        ) { [weak self] _ in
+            self?.displayMonitor.displaysChanged()
+            self?.displaysChanged()
+        }
         displayMonitor.onChange = { [weak self] in self?.displaysChanged() }
         displayMonitor.start()
 
@@ -386,7 +394,7 @@ final class WindowManager {
         scoped {
             let pid = app.processIdentifier
             guard app.activationPolicy == .regular, !launches.contains(pid),
-                  app.launchDate.map({ Date().timeIntervalSince($0) < 30 }) ?? !app.isFinishedLaunching,
+                  app.launchDate.map({ Date().timeIntervalSince($0) < Delay.recentLaunch }) ?? !app.isFinishedLaunching,
                   !windows.values.contains(where: { $0.pid == pid }),
                   let workspace = focusedWorkspace else { return }
             log.debug("launch of \(app.bundleIdentifier ?? "?", privacy: .public) from workspace \(workspace)")
@@ -652,6 +660,7 @@ final class WindowManager {
     /// `current`, when known, lets a move within a display skip the writes it does not need.
     func setFrame(_ window: ManagedWindow, _ frame: CGRect, from current: CGRect? = nil, screens: [ScreenInfo]? = nil) {
         window.movedByUs = Date()
+        window.moves.withLock { $0 += 1 }
         let sameDisplay = current.map { Self.sameDisplay($0, frame, screens ?? currentScreens()) } ?? false
         let steps = Self.frameSteps(from: current, to: frame, sameDisplay: sameDisplay)
         guard !steps.isEmpty else { return }

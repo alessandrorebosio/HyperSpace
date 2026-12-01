@@ -97,7 +97,7 @@ extension WindowManager {
                 layout.sync(with: tileMembers(of: workspace).map(\.id))
                 let on = layout.toggleAccordion(around: window.id)
                 columns[workspace] = layout
-                log.debug("accordion \(on ? "on" : "off") in workspace \(workspace)")
+                log.debug("accordion \(on ? "on" : "off", privacy: .public) in workspace \(workspace)")
             case .tall, .wide, .monocle:
                 if accordionWorkspaces.remove(workspace) == nil { accordionWorkspaces.insert(workspace) }
             }

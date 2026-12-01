@@ -2,9 +2,9 @@ import AppKit
 import Combine
 
 /// State of the Keyboard page: the key remaps and the keyboard lock. Every remap change is
-/// written to config.json at once; the config watcher then applies it to the keyboards.
+/// written to the config file at once; the config watcher then applies it to the keyboards.
 final class KeyboardModel: ObservableObject, FileBackedModel {
-    struct Rule: Identifiable, Equatable {
+    struct Rule: RecordedRule, Equatable {
         var id = UUID()
         var from: String
         var to: String
@@ -37,6 +37,8 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     /// object, so a key press while recording redraws the rows, not the page.
     let capture: FieldCapture<Field>
     @Published private(set) var isKeyboardLocked = false
+    /// No event tap: the keyboard cannot be locked (a lock would only claim to be on).
+    @Published private(set) var isTapUnavailable = false
     /// "2:41" until the lock lifts by itself: its own object, so the tick every second redraws
     /// the lock row only, not every remap.
     let unlockCountdown = UnlockCountdown()
@@ -44,12 +46,15 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     private let remapper: KeyboardRemapper
     private let eventTap: EventTap
-    private var lockObserver: NSObjectProtocol?
+    private var lockObservers: [NSObjectProtocol] = []
     /// The remaps and the hyper key (the bindings belong to the Shortcuts page), and the remaps
     /// as loaded, in the file's form: the list is written only once it differs.
     var sync = FileSync<[[String: Any]]>(SyncedSlice { root in
         ConfigWriter.section("keyboard", of: root).filter { $0.key != "bindings" }
     })
+    /// Remaps of the file the page cannot show (a key or target missing, written by hand):
+    /// written back as they are, after the others, not dropped by the next change.
+    private var unshownRemaps: [[String: Any]] = []
     // Target capture: the most modifiers held at once, and the physical key when only one was pressed.
     private var peakModifiers: Modifiers = []
     private var modifierPresses = 0
@@ -61,9 +66,11 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         self.eventTap = eventTap
         capture = FieldCapture(recorder: ShortcutRecorder(eventTap: eventTap, remapper: remapper))
         // Also locked and unlocked from the menu bar, and unlocked by the timer.
-        lockObserver = NotificationCenter.default.addObserver(
-            forName: EventTap.keyboardLockDidChange, object: eventTap, queue: .main
-        ) { [weak self] _ in self?.syncLock() }
+        lockObservers = [EventTap.keyboardLockDidChange, EventTap.tapAvailabilityDidChange].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: eventTap, queue: .main) { [weak self] _ in
+                self?.syncLock()
+            }
+        }
         syncLock()
         // A capture that ends with nothing recorded: a rule left incomplete goes (it was never
         // saved), except the one whose other key is recorded next.
@@ -84,7 +91,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     }
 
     deinit {
-        if let lockObserver { NotificationCenter.default.removeObserver(lockObserver) }
+        lockObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func setLockMinutes(_ minutes: Int) {
@@ -95,6 +102,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     private func syncLock() {
         assignIfChanged(eventTap.isKeyboardLocked, to: &isKeyboardLocked)
+        assignIfChanged(eventTap.isTapUnavailable, to: &isTapUnavailable)
         unlockCountdown.run(until: eventTap.keyboardUnlocksAt)
     }
 
@@ -276,18 +284,21 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     func load(_ config: [String: Any]) {
         let keyboard = ConfigWriter.section("keyboard", of: config)
-        let remaps = (keyboard["remap"] as? [[String: Any]] ?? []).map {
+        let entries = keyboard["remap"] as? [[String: Any]] ?? []
+        let shown = { (entry: [String: Any]) in
+            !((entry["from"] as? String) ?? "").isEmpty && !((entry["to"] as? String) ?? "").isEmpty
+        }
+        unshownRemaps = entries.filter { !shown($0) }
+        let remaps = entries.filter(shown).map {
             RawConfig.Remap(from: $0["from"] as? String ?? "", to: $0["to"] as? String ?? "", keyboard: $0["keyboard"] as? String)
         }
         // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
-        var loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
+        let loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
             let option = Self.keyboardOption($0.keyboard)
             return Rule(from: $0.from, to: $0.to, keyboard: option, keyboardText: $0.keyboard == option ? nil : $0.keyboard)
         }
-        let ids = reusedIDs(for: loaded.map(\.key), from: rules.map { ($0.key, $0.id) })
-        for index in loaded.indices { loaded[index].id = ids[index] }
         // A rule being recorded is not in the file yet: it stays.
-        assignIfChanged(loaded + rules.filter { !$0.isComplete && !ids.contains($0.id) }, to: &rules)
+        assignIfChanged(reloaded(loaded, replacing: rules), to: &rules)
         sync.didLoad(config, remapEntries)
     }
 
@@ -295,9 +306,9 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         assignIfChanged(remapper.connectedKeyboards(), to: &keyboards)
     }
 
-    /// The complete remaps as the file holds them.
+    /// The complete remaps as the file holds them, then those the page does not show.
     private var remapEntries: [[String: Any]] {
-        rules.filter(\.isComplete).map { rule in
+        rules.filter(\.isComplete).map { rule -> [String: Any] in
             var entry: [String: Any] = ["from": rule.from, "to": rule.to]
             if let text = rule.keyboardText {
                 entry["keyboard"] = text
@@ -305,7 +316,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
                 entry["keyboard"] = rule.keyboard
             }
             return entry
-        }
+        } + unshownRemaps
     }
 
     /// Writes the remaps once they differ from the ones loaded (the hyper key then becomes the

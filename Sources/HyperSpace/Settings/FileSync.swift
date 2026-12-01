@@ -89,6 +89,9 @@ final class SaveStatus: ObservableObject {
     /// The words for a file that is there but cannot be read (no permission, say).
     static let unreadableMessage = ConfigWriter.UnreadableError().localizedDescription
 
+    /// The words for a change not written because the file changed elsewhere meanwhile.
+    static let staleMessage = "The config file changed elsewhere meanwhile: the page shows it again, without your last change"
+
     /// The file is read and parses again: a syntax error or an unreadable file reported
     /// earlier no longer holds.
     func fileIsValid() {
@@ -98,7 +101,8 @@ final class SaveStatus: ObservableObject {
     /// The page shows the file again (it changed elsewhere after a save failed, and won): no
     /// change is waiting to be saved any more, whatever kept it from being written.
     func fileWon() {
-        if problem?.unsavedChange == true { problem = nil }
+        // Except the notice that the file won: it says what the page just did, until the next save.
+        if problem?.unsavedChange == true, error != Self.staleMessage { problem = nil }
     }
 }
 
@@ -185,9 +189,11 @@ struct FileSync<Snapshot> {
     }
 
     /// A save found the model's part of the file changed and wrote nothing: the file is shown
-    /// at the next load or edit, whichever comes first, and wins over what the page held.
+    /// at the next load or edit, whichever comes first, and wins over what the page held. The
+    /// page says so: the change it showed is gone.
     mutating func didFindFileChanged() {
         reloadDeferred = true
+        status.set(SaveStatus.staleMessage)
     }
 
     /// The outcome of a save of `snapshot`: written (`error` nil), or not.
@@ -196,11 +202,6 @@ struct FileSync<Snapshot> {
         unsaved = error != nil
         status.set(error)
     }
-}
-
-extension FileSync where Snapshot == Void {
-    /// For a slice with no values of its own to compare.
-    mutating func didLoad(_ root: [String: Any]) { didLoad(root, ()) }
 }
 
 /// A settings model that follows the file: `ConfigStore.didLoad` makes it reload when the part
@@ -276,6 +277,24 @@ func reusedIDs<Key: Hashable>(for keys: [Key], from old: [(key: Key, id: UUID)])
         available[key] = ids
         return id
     }
+}
+
+/// A row of the Keyboard or Mouse page: recorded in parts, saved once complete.
+protocol RecordedRule: Identifiable where ID == UUID {
+    var id: UUID { get set }
+    /// Every part recorded: only complete rules are in the file.
+    var isComplete: Bool { get }
+    /// What the rule is, to keep its id across reloads.
+    var key: [String] { get }
+}
+
+/// The rules read from the file, with the ids of the same rules shown before (their rows keep
+/// their identity), followed by the rules of `current` being recorded (not in the file yet).
+func reloaded<Rule: RecordedRule>(_ loaded: [Rule], replacing current: [Rule]) -> [Rule] {
+    var loaded = loaded
+    let ids = reusedIDs(for: loaded.map(\.key), from: current.map { ($0.key, $0.id) })
+    for index in loaded.indices { loaded[index].id = ids[index] }
+    return loaded + current.filter { !$0.isComplete && !ids.contains($0.id) }
 }
 
 extension Array where Element: Identifiable {

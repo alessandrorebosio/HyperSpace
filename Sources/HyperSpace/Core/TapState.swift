@@ -92,7 +92,26 @@ struct TapState {
         guard (0..<TapConfig.keyCodeCount).contains(code) else { return .pass }
 
         let carrierIndex = Int(config.carrierTable[code])
-        if carrierIndex >= 0 { return carrier(carrierIndex, modifiers: modifiers, down: down, isRepeat: isRepeat) }
+        if carrierIndex >= 0 {
+            let carrier = config.carriers[carrierIndex]
+            guard let keyCode = carrier.keyCode else {
+                return holdCarrier(carrierIndex, down: down)
+            }
+            // A combination with a key is first a shortcut like the one typed by hand
+            // (f5 → hyper+1 switches the workspace bound to hyper+1); otherwise its key is posted.
+            let combined = modifiers.union(carrier.modifiers)
+            let decision = binding(code: code, lookup: Int(keyCode), modifiers: combined, down: down, isRepeat: isRepeat)
+            guard decision == .pass else { return decision }
+            // Held, the carrier repeats: said so on the key posted, or an app would take each
+            // repeat for a new press (a toggle such as ⌘Space would flap).
+            return .postKey(keyCode: keyCode, modifiers: combined, down: down, isRepeat: down && isRepeat)
+        }
+        return binding(code: code, lookup: code, modifiers: modifiers, down: down, isRepeat: isRepeat)
+    }
+
+    /// The binding of the key `code`, looked up as `lookup` with `modifiers` (the same key,
+    /// or the key a carrier stands for). Its autorepeat and key-up are the physical key's.
+    private mutating func binding(code: Int, lookup: Int, modifiers: Modifiers, down: Bool, isRepeat: Bool) -> Decision {
         let pressed = pressedActions[code]
         if !down {
             guard pressed != Self.notPressed else { return .pass }
@@ -112,7 +131,7 @@ struct TapState {
             return action.repeats ? .run(action) : .swallow
         }
         if keyBindingsSuspended { return .pass }
-        let index = config.keyTable[TapConfig.slot(code, modifiers)]
+        let index = config.keyTable[TapConfig.slot(lookup, modifiers)]
         guard index >= 0 else {
             // A new press of a key whose key-up was missed: it is the app's now.
             pressedActions[code] = Self.notPressed
@@ -126,18 +145,12 @@ struct TapState {
             overviewKey = code
             return .overview(true)
         }
-        return .run(action)
+        // A disabled key: dropped, with nothing to hand to the main thread.
+        return action == .none ? .swallow : .run(action)
     }
 
-    /// A carrier key stands for a combination: modifier-only combinations are held
-    /// while it is down; combinations with a key press that key with the modifiers.
-    private mutating func carrier(_ index: Int, modifiers: Modifiers, down: Bool, isRepeat: Bool) -> Decision {
-        let carrier = config.carriers[index]
-        if let keyCode = carrier.keyCode {
-            // Held, the carrier repeats: said so on the key posted, or an app would take each
-            // repeat for a new press (a toggle such as ⌘Space would flap).
-            return .postKey(keyCode: keyCode, modifiers: modifiers.union(carrier.modifiers), down: down, isRepeat: down && isRepeat)
-        }
+    /// A carrier of a modifier-only combination: its modifiers are held while it is down.
+    private mutating func holdCarrier(_ index: Int, down: Bool) -> Decision {
         guard carrierDown[index] != down else { return .swallow } // autorepeat
         carrierDown[index] = down
         var held: Modifiers = []
@@ -153,7 +166,9 @@ struct TapState {
             let index = config.buttonTable[TapConfig.slot(button, modifiers)]
             guard index >= 0 else { return .pass }
             swallowedButtons[button] = true
-            return .run(config.actions[Int(index)])
+            let action = config.actions[Int(index)]
+            // A disabled button: dropped, with nothing to hand to the main thread.
+            return action == .none ? .swallow : .run(action)
         }
         guard swallowedButtons[button] else { return .pass }
         swallowedButtons[button] = false

@@ -21,7 +21,7 @@ import Testing
         #expect(restorer.claim(app: "com.apple.Safari", title: "Apple", window: 2, pid: 7) == 0)
         #expect(restorer.claim(app: "com.apple.Safari", title: "GitHub", window: 3, pid: 7) == nil)
         #expect(restorer.claim(app: "com.microsoft.VSCode", title: nil, window: 4, pid: 7) == nil)
-        #expect(restorer.unclaimed == [state.windows[2]])
+        #expect(restorer.unclaimedIndices == [2])
         #expect(restorer.unclaimedIndices == [2])
         #expect(restorer.window(1).workspace == 2)
     }

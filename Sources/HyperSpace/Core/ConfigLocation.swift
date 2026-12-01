@@ -58,7 +58,8 @@ enum ConfigLocation {
     /// ever removed). A symbolic link is moved as the link, not the file it points to. Nothing
     /// happens when they are the same file; a source that does not exist is not an error (the
     /// default config is then written at the destination on the next load).
-    static func move(from source: URL, to destination: URL, fileManager fm: FileManager = .default) throws {
+    static func move(from source: URL, to destination: URL) throws {
+        let fm = FileManager.default
         let source = source.standardizedFileURL
         let destination = destination.standardizedFileURL
         guard source.resolvingSymlinksInPath() != destination.resolvingSymlinksInPath() else { return }

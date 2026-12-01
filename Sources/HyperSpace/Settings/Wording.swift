@@ -10,6 +10,10 @@ enum Wording {
     /// A key cap that is recording.
     static let pressKeys = "Press keys…"
     static let anyApp = "Any app"
+    static let lockKeyboard = "Lock Keyboard"
+    static let unlockKeyboard = "Unlock Keyboard"
+    static let settings = "Settings…"
+    static let quit = "Quit HyperSpace"
 
     /// What tiling does, on and off: the menu bar's Tiling item and the Tiling page.
     static let tilingOn = "Windows are arranged on each display"

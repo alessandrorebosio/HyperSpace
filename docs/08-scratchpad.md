@@ -32,7 +32,7 @@ Among the windows in the scratchpad: if one is shown and focused → hide it; el
 
 ## Move to scratchpad (`move-to-scratchpad`)
 
-- Without argument it acts on the focused window; with an app, on that app's scratchpad window, or else its focused/first window; with the app not open, it opens it.
+- Without argument it acts on the focused window (a dialog: the window it belongs to); with an app, on that app's scratchpad window, or else its focused/first window (dialogs go with their window); with the app not open, it opens it.
 - A window **in the scratchpad** goes back into the tiling of the workspace *you are on* (the focused display's), with its dialogs, and is focused; a hidden one comes back out of its parking corner (a floating one where it was last shown). A window **in the tiling** becomes a scratchpad window and is shown.
 
 ## Showing, hiding, size
@@ -61,4 +61,4 @@ If the display or the configured fraction changes, the target differs and the re
 - Windows created while their app is the scratchpad target are shown even when their workspace is not displayed.
 - **New windows opened from a scratchpad window** (⌘N, or ⌘T in a terminal that opens tabs as windows) join the scratchpad instead of the tiling: when the app is frontmost and the window of that app focused last is a shown scratchpad window. They are shown at the scratchpad frame and toggle together with it.
 - **Dialogs of a scratchpad window** (sheets, alerts, settings panels attached to it) are never tied to a workspace: they are hidden and shown with their window, and focusing one does not switch workspace.
-- `workspace`/focus candidates never include scratchpad windows; a scratchpad window does not belong to any visible workspace even though it keeps a workspace index.
+- `workspace`/focus candidates never include scratchpad windows; a scratchpad window does not belong to any visible workspace even though it keeps a workspace index. `move-to-workspace` does nothing on it (or on its dialogs): `move-to-scratchpad` takes it into the tiling first.

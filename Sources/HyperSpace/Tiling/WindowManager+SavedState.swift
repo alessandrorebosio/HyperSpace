@@ -27,7 +27,7 @@ extension WindowManager {
         // new windows meanwhile: those do not take a saved window of their app by default.
         let now = Date()
         let established = NSWorkspace.shared.runningApplications.filter { app in
-            app.isFinishedLaunching && (app.launchDate.map { now.timeIntervalSince($0) > 30 } ?? true)
+            app.isFinishedLaunching && (app.launchDate.map { now.timeIntervalSince($0) > Delay.recentLaunch } ?? true)
         }
         restoreSession.restorer = WorkspaceRestorer(state, windowsAtStart: discovery.windowsAtStart,
                                      appsAtStart: Set(established.map(\.processIdentifier)))

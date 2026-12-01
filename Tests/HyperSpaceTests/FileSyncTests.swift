@@ -166,7 +166,7 @@ import Testing
     /// A reload that comes while the user edits is remembered, not lost; one that changes nothing is not.
     @Test func reloadWaitsForTheEdit() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
-        sync.didLoad(["mouse": ["reverseScroll": true]])
+        sync.didLoad(["mouse": ["reverseScroll": true]], ())
         let same = sync.fileLoaded(["mouse": ["reverseScroll": true]], editing: true) == .reload
         #expect(!same && !sync.reloadDeferred)
         let whileEditing = sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: true) == .reload
@@ -180,7 +180,7 @@ import Testing
     @Test func anEditCatchesUpWithAFileNotLoadedYet() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
         let read: [String: Any] = ["mouse": ["reverseScroll": true]]
-        sync.didLoad(read)
+        sync.didLoad(read, ())
         #expect(!sync.reloadDeferred)
         #expect(sync.takeDeferredReload(from: read) == nil)
         // Another section changed: not this model's business.
@@ -191,14 +191,14 @@ import Testing
         #expect(sync.takeDeferredReload(from: edited) != nil)
         // Still differs until the model has shown it.
         #expect(sync.takeDeferredReload(from: edited) != nil)
-        sync.didLoad(edited)
+        sync.didLoad(edited, ())
         #expect(sync.takeDeferredReload(from: edited) == nil)
     }
 
     /// A reload skipped while editing is taken when the edit ends, and only once.
     @Test func aSkippedReloadIsTakenOnce() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
-        sync.didLoad(["mouse": ["reverseScroll": true]])
+        sync.didLoad(["mouse": ["reverseScroll": true]], ())
         let edited: [String: Any] = ["mouse": ["reverseScroll": false]]
         _ = sync.fileLoaded(edited, editing: true)
         #expect(sync.reloadDeferred)
@@ -207,15 +207,20 @@ import Testing
     }
 
     /// A save that finds the model's part of the file changed writes nothing and records
-    /// nothing: the file still counts as changed, and is shown at the next load.
+    /// nothing: the file still counts as changed, and is shown at the next load. The page
+    /// says its change was dropped, until the next save.
     @Test func aSaveOverAChangedFileLeavesItToBeLoaded() {
         var sync = FileSync<Bool>(SyncedSlice(sections: "mouse"))
         sync.didLoad(["mouse": ["reverseScroll": true]], true)
         sync.didFindFileChanged()
         #expect(sync.reloadDeferred)
         #expect(sync.loaded == true)
-        #expect(sync.status.problem == nil)
+        #expect(sync.status.error == SaveStatus.staleMessage)
         #expect(sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: false) == .reload)
+        sync.status.fileWon()
+        #expect(sync.status.error == SaveStatus.staleMessage)
+        sync.didSave(false, error: nil)
+        #expect(sync.status.problem == nil)
     }
 
     /// A syntax error reported earlier goes once the file parses again; other errors stay.

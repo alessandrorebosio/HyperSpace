@@ -66,20 +66,49 @@ struct PageHero<Accessory: View>: View {
 
     var body: some View {
         Section {
-            HStack(spacing: 14) {
+            HeroRow(title: page.title, subtitle: page.summary) {
                 PageIcon(symbol: page.symbol, color: page.color, size: 44)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(page.title).font(.title3.weight(.semibold))
-                    Text(page.summary)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Metrics.rowGap)
+            } accessory: {
                 accessory
             }
             .padding(.vertical, 6)
         }
+    }
+}
+
+/// An icon, a title with a line under it, and an accessory on the right: the top of a page
+/// (`PageHero`) and of the General page (the app's card).
+struct HeroRow<Icon: View, Accessory: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let icon: Icon
+    @ViewBuilder let accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: 14) {
+            icon
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.title3.weight(.semibold))
+                Text(subtitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: Metrics.rowGap)
+            accessory
+        }
+    }
+}
+
+/// HyperSpace's own icon (the sidebar's status, the General page).
+struct AppIconImage: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
     }
 }
 
@@ -265,17 +294,16 @@ struct RuleRowLayout<First: View, Second: View, Trailing: View>: View {
     /// On one line, the second part sits before the trailing controls (a picker) rather than
     /// next to the first (an arrow and a target).
     var secondAtEnd = false
-    var spacing = Metrics.ruleSpacing
+    private let spacing = Metrics.ruleSpacing
     /// Put before the second part when it has a line of its own ("On" before a keyboard).
     var secondLabel: String?
     let first: First
     let second: Second
     let trailing: Trailing
 
-    init(secondAtEnd: Bool = false, spacing: CGFloat = Metrics.ruleSpacing, secondLabel: String? = nil,
+    init(secondAtEnd: Bool = false, secondLabel: String? = nil,
          @ViewBuilder first: () -> First, @ViewBuilder second: () -> Second, @ViewBuilder trailing: () -> Trailing) {
         self.secondAtEnd = secondAtEnd
-        self.spacing = spacing
         self.secondLabel = secondLabel
         self.first = first()
         self.second = second()
@@ -532,14 +560,17 @@ struct AddButton: View {
 
 /// "+ Add App", drawn like AddButton: a menu of the candidate apps, then a last entry
 /// (*Other App…*) that asks for any other app.
+/// It alone observes the running apps: an app opening or quitting redraws the menu, not the page.
 struct AddAppMenu: View {
-    let candidates: [(name: String, bundleID: String)]
+    @ObservedObject var apps: RunningApps
+    /// The apps already in the list: not offered again.
+    let taken: [String]
     let add: (String) -> Void
     let choose: () -> Void
 
     var body: some View {
         Menu {
-            ForEach(candidates, id: \.bundleID) { app in
+            ForEach(apps.candidates(excluding: taken), id: \.bundleID) { app in
                 Button(app.name) { add(app.bundleID) }
             }
             Divider()
@@ -582,13 +613,15 @@ struct GroupedChoiceMenu: View, Equatable {
     /// The current choice, shown on the button; nil for the ▾.
     var title: String?
     let help: String
+    /// For VoiceOver, when the menu belongs to a row: names the row ("What Caps Lock becomes").
+    var label: String?
     let groups: [ChoiceGroup]
     var first: (label: String, value: String)?
     var last: (label: String, value: String)?
     /// Called with the chosen value; the same for a given owner.
     let choose: (String) -> Void
 
-    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.title == b.title }
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.title == b.title && a.label == b.label }
 
     var body: some View {
         Menu {
@@ -617,7 +650,7 @@ struct GroupedChoiceMenu: View, Equatable {
         .modifier(BorderedMenu(indicator: title == nil ? .hidden : .visible))
         .controlSize(title == nil ? .small : .regular)
         .help(help)
-        .accessibilityLabel(title.map { "\(help): \($0)" } ?? help)
+        .accessibilityLabel(title.map { "\(label ?? help): \($0)" } ?? label ?? help)
     }
 }
 

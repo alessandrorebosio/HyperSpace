@@ -93,7 +93,8 @@ enum Navigation {
         // Back/Forward live directly in a menu (History, Go…): search those items first and
         // only then descend into submenus, which can hold hundreds of bookmarks or history entries.
         let matcher = back ? backMatcher : forwardMatcher
-        guard let item = find(matcher, under: menuBar, depth: 2) ?? find(matcher, under: menuBar, depth: 5) else {
+        let menus = AX.elements(menuBar, kAXChildrenAttribute)
+        guard let item = find(matcher, in: menus, depth: 2) ?? find(matcher, in: menus, depth: 5) else {
             log.debug("navigate: no Back/Forward menu item")
             return false
         }
@@ -112,11 +113,12 @@ enum Navigation {
     }
 
     /// Depth-first through menu bar items, menus, items and submenus. Each element costs
-    /// a single AX round trip: all attributes are fetched together.
-    private static func find(_ matcher: Matcher, under element: AXUIElement, depth: Int) -> AXUIElement? {
+    /// a single AX round trip: all attributes are fetched together, its children included,
+    /// which the next level goes through without asking again.
+    private static func find(_ matcher: Matcher, in elements: [AXUIElement], depth: Int) -> AXUIElement? {
         let attributes = [kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXChildrenAttribute,
                           kAXTitleAttribute, kAXIdentifierAttribute] as CFArray
-        for child in AX.elements(element, kAXChildrenAttribute) {
+        for child in elements {
             var values: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(child, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
                   let list = values as? [Any], list.count == 5 else { continue }
@@ -125,7 +127,7 @@ enum Navigation {
                 return child
             }
             if depth > 0, let children = list[2] as? [AXUIElement], !children.isEmpty,
-               let found = find(matcher, under: child, depth: depth - 1) {
+               let found = find(matcher, in: children, depth: depth - 1) {
                 return found
             }
         }
@@ -223,9 +225,7 @@ enum MediaKey: String {
                 data1: keyType << 16 | state, data2: -1
             )
             guard let cgEvent = event?.cgEvent else { continue }
-            // Ours: let through by the tap, also while the keyboard is locked.
-            cgEvent.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-            cgEvent.post(tap: .cghidEventTap)
+            cgEvent.postAsOurs()
         }
     }
 }

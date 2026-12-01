@@ -65,6 +65,8 @@ struct DiscoveryState {
     var waiting: [() -> Void] = []
     /// Running apps are being picked up at start: retile once they all are.
     var adopting = false
+    /// Apps whose notifications are being registered on their AX queue (see `addApp`).
+    var registering: Set<pid_t> = []
     /// Windows of each app looked at and found to be nothing to manage (popovers, sheets, the
     /// desktop): not described again by every look for windows. Forgotten on a rescan.
     var rejected: [pid_t: Set<CGWindowID>] = [:]

@@ -1,8 +1,9 @@
 APP_NAME      := HyperSpace
 CONFIG        ?= release
 BUNDLE        := build/$(APP_NAME).app
-BUNDLE_ID     := com.alessandrorebosio.HyperSpace
-MIN_MACOS     := 13.0
+# Each said once: the bundle id in Info.plist, the minimum macOS in Package.swift (.v13 → 13.0).
+BUNDLE_ID     := $(shell plutil -extract CFBundleIdentifier raw Resources/Info.plist)
+MIN_MACOS     := $(shell sed -n 's/.*\.macOS(\.v\([0-9]*\)).*/\1/p' Package.swift).0
 # Extra flags for every swift build/test, e.g. SWIFT_FLAGS="--scratch-path .build-clt" (CI's
 # Command Line Tools run, kept apart from the Xcode toolchain's .build).
 SWIFT_FLAGS   ?=

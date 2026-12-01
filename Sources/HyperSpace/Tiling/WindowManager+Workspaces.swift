@@ -51,6 +51,9 @@ extension WindowManager {
             // A dialog shares its window's workspace: its window moves, and the dialog with it.
             let parent = scratchpadOwner(of: focusedWindow) == nil ? focusedWindow.parent.flatMap { windows[$0] } : nil
             let window = parent ?? focusedWindow
+            // A scratchpad window (or its dialog) is in no workspace: move-to-scratchpad takes it
+            // into the tiling first.
+            guard !window.scratchpad, scratchpadOwner(of: window) == nil else { return }
             guard window.workspace != index else { return }
             let source = window.workspace
             ignoreFocusChanges()

@@ -29,8 +29,8 @@ Resources/              Info.plist, AppIcon.icns (drawn by scripts/make-icon.py)
 - **`Config.swift`**: `RawConfig` (the JSON as written) → `Config` (validated and compiled: `remaps`, `TapConfig`, `TilingConfig`). `TapConfig` holds the lookup tables used by the event tap.
 - **`DefaultConfig.swift`**, **`ConfigLocation.swift`** (where the config file is: the path each user chose, the standard one, the legacy one; moving it), **`ConfigStore.swift`** (load, watch, reload), **`ConfigWriter.swift`** (rewrites the file for the settings UI).
 - **`Action.swift`** (text → `Action`), **`ActionRunner.swift`** (runs on the main thread), **`SystemActions.swift`** (`Navigation`, `SystemAction`, `MediaKey`), **`Pointer.swift`** (pointer location, warp, synthetic clicks), **`AppLauncher.swift`**, **`Peripherals.swift`** (battery of wireless keyboards, mice, trackpads).
-- **`Log.swift`** (`log`, `AppInfo`), **`Extensions.swift`** (`nilIfEmpty`, `clamped`), **`Scheduling.swift`** (`asyncAfter(delays:)`, `Debouncer` for "last one wins after a pause", `Coalescer` for "one run per burst").
-- **`EventTap.swift`**: the single active `CGEventTap`, shared by keyboard and mouse.
+- **`Log.swift`** (`log`, `AppInfo`), **`Extensions.swift`** (`nilIfEmpty`, `clamped`, `abbreviatedPath`, `linkTarget`, the `ConfigNamed` protocol), **`Scheduling.swift`** (`asyncAfter(delays:)`, `Debouncer` for "last one wins after a pause", `Coalescer` for "one run per burst").
+- **`EventTap.swift`**: the single active `CGEventTap`, shared by keyboard and mouse. **`TapDiagnostics.swift`**: what the tap saw and ran lately, for the logs and *Copy Debug Info*.
 - **`TapState.swift`**: what the tap decides about each key and button event (pass, swallow, run an action, show or hide the overview, post a carrier's combination), the modifiers held, the swallowed key-ups and button-ups, and suspension while Settings records. A pure value owned by the tap thread, so every decision is tested without a tap.
 - **`KeyCodes.swift`**: key table (name ↔ virtual keycode ↔ HID usage; the modifier key codes come from it). **`Modifiers.swift`**: `Modifiers` and `KeyCombo` with the one parser for modifier lists (also used by `RemapTarget`), and the conversions from `CGEventFlags` and `NSEvent.ModifierFlags`.
 - **`RemapTarget.swift`**: remap destination (single key or combination) and `CarrierPool`.
@@ -61,8 +61,10 @@ SwiftUI window with a sidebar: `SettingsWindowController`, one model per area (`
 |---|---|
 | **Event tap thread** (`HyperSpace.EventTap`, QoS `userInteractive`) | Runs the single `CGEventTap`. Owns all tap state. The hot path reads plain arrays (`TapState`) and takes no locks of its own; it allocates only the `CGEvent` a carrier posts and the block that hands an action to the main thread (`DragController` does take a short lock to hand over the drag point). |
 | **MultitouchSupport thread** (only with the edge sliders or a corner on) | Trackpad frames: `EdgeSliderTracker` and `CornerTapTracker` run there behind a lock; only notches, corner actions and the start or end of a hold go to the main thread (the holds go straight to the tap thread). |
-| **Main thread** | Everything else: window state, actions, AX reads, `NSWorkspace`/AX notifications, UI. |
-| **`AXQueues` queues** (one per app, `HyperSpace.AX.<pid>`, QoS `userInteractive`) | AX writes (move, resize, park, focus) and the batched reads that tracking windows needs (`AX.probe` of every window of an app). A slow app only makes itself wait. |
+| **Main thread** | Everything else: window state, actions, `NSWorkspace`/AX notifications, UI. AX calls that wait for an app run on the queues below. |
+| **`AXQueues` queues** (one per app, `HyperSpace.AX.<pid>`, QoS `userInteractive`) | AX writes (move, resize, park, focus), the batched reads that tracking windows needs (`AX.probe` of every window of an app) and the registration of the app's and its windows' notifications. A slow app only makes itself wait. |
+| **`HyperSpace.navigate` queue** (QoS `userInitiated`) | The `navigate` action's search of the front app's menus (AX reads). |
+| **`HyperSpace.dragLookup` queue** (QoS `userInteractive`) | Which window is under the pointer when a modifier drag starts. |
 | **`HyperSpace.state` queue** (QoS `utility`) | Writes `workspaces.json` off the main thread (the state, titles included, is built on the main thread from the titles cached on the windows). |
 
 Communication rules:
@@ -70,7 +72,7 @@ Communication rules:
 - **Config → tap**: `EventTap.apply(_:)` hands the new `TapConfig` to the tap thread with `CFRunLoopPerformBlock`, unless it equals the one the tap already has. On the way, on the main thread, the keys of combinations are translated to the active keyboard layout (`TapConfig.translated`, see [Keyboard](03-keyboard.md#keyboard-layouts-and-symbols)); the tap thread never asks the input sources.
 - **Tap → actions**: an action triggered by the tap runs with `DispatchQueue.main.async`.
 - **Tap → drag**: `DragController` keeps only the latest point behind an `OSAllocatedUnfairLock` and schedules at most one pending main-thread update: no backlog even with a 1000 Hz mouse.
-- **Main → apps**: AX writes go through `AXQueues.perform(pid)`; window discovery reads through `AXQueues.read(pid, …)`, whose result comes back to the main thread. State stays on the main thread, as do the few reads a command needs at once. Modifier + drag writes (focus, move, resize) go through the same queues, one write in flight with only the newest point waiting.
+- **Main → apps**: AX writes go through `AXQueues.perform(pid)`; window discovery reads, and the registration of the AX notifications (`AppWatcher.register`, `watch`), go through `AXQueues.read(pid, …)` and `perform(pid)`; a result comes back to the main thread. State stays on the main thread, as do the few reads a command needs at once. Modifier + drag writes (focus, move, resize) go through the same queues, one write in flight with only the newest point waiting.
 - AX timeout is 0.5 s (on the system-wide element and on every `AppWatcher`) instead of the 6 s default.
 
 ## Data flow: from config to features
@@ -95,7 +97,7 @@ AppDelegate.apply
 - Without Accessibility `applyTrusted` is not called: only HID remaps are active. A 1 s timer polls until the permission arrives, then applies the already-loaded config.
 - A tap disabled by the system (`tapDisabledByTimeout`/`ByUserInput`) is re-enabled in the callback. Events were missed meanwhile, so what was held is reset: the keys and combination modifiers held, the button-ups still owed to a swallowed press, the clicks dropped for a corner tap, a modifier-drag in progress.
 - A tap that cannot be created (the grant withdrawn, say) is tried again every 5 s and reported while it fails (`EventTap.tapAvailabilityDidChange`, shown as the menu bar's *Event tap unavailable* problem); a keyboard lock is refused or lifted meanwhile.
-- Events HyperSpace generates (synthetic keys, the `click` and `navigate` actions, the click on an empty display's desktop) are stamped with `EventTap.syntheticMarker` (`0x48595045`) in `eventSourceUserData`; the tap lets them through untouched.
+- Events HyperSpace generates (synthetic keys, the `click` and `navigate` actions, the click on an empty display's desktop) are stamped with `EventTap.syntheticMarker` (`0x48595045`) in `eventSourceUserData` and posted by `CGEvent.postAsOurs()`; the tap lets them through untouched (`isOurs`).
 
 ## Events the tap subscribes to
 
@@ -114,7 +116,7 @@ Mouse movement is intercepted only with the trackpad edge sliders or corners on:
 
 ## Window manager: how it reacts
 
-- **Event-driven**: one `AXObserver` per app (`windowCreated`, `windowMiniaturized`/`Deminiaturized`, `focusedWindowChanged`, and per window `UIElementDestroyed`, `moved`, `resized`, `titleChanged`) plus `NSWorkspace` notifications (launch, terminate, activate, hide/unhide, Space change) and screen-parameter changes. The only steady polling is `DisplayMonitor` (every 5 s while tiling runs; with one display each poll is a single cheap call); the other timers run only while something is pending (the permission poll before Accessibility is granted, the keyboard lock's unlock and countdown).
+- **Event-driven**: one `AXObserver` per app (`windowCreated`, `windowMiniaturized`/`Deminiaturized`, `focusedWindowChanged`, and per window `UIElementDestroyed`, `moved`, `resized`, `titleChanged`) plus `NSWorkspace` notifications (launch, terminate, activate, hide/unhide, Space change) and screen-parameter changes. The only steady polling is `DisplayMonitor` (every 5 s while tiling runs with two or more displays; none with a single display); the other timers run only while something is pending (the permission poll before Accessibility is granted, the keyboard lock's unlock and countdown).
 - Bursts of events are coalesced into one retile (30 ms delay).
 - Visibility and position of windows come from `CGWindowListCopyWindowInfo` without titles (so no Screen Recording). **A command reads the window list, the displays (`NSScreen`) and the focused window (a synchronous AX call) once**: the first read is kept for the whole command (`WindowManager.scoped {}` or, for a body that returns a value, `scopedValue {}`; nested scopes share it) and every function it calls reuses it, so a workspace switch costs one `CGWindowList` call, one display read and one AX read. Outside a command the window list and the focused window are read afresh each time, while the displays read last are reused for up to 1 s (`WindowManager.screensLifetime`: a burst of focus changes reads them once) and dropped at once on any display change; a newly tracked window drops the cached window list.
 - A window is moved only if its position really differs from the target (1 pt tolerance).

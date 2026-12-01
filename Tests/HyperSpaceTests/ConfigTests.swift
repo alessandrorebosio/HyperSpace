@@ -73,6 +73,15 @@ import Testing
         #expect(loaded.tiling.switchKeys == [0: "hyper+1", 1: "meh+3"])
     }
 
+    /// Keys taken over by a later binding no longer show as a workspace's shortcut.
+    @Test func switchKeysTakenOverAreDropped() throws {
+        let loaded = try config(#"""
+        { "keyboard": { "bindings": [ { "keys": "hyper+1", "action": "workspace 1" } ] },
+          "tiling": { "workspaces": [ { "name": "a" }, { "name": "b", "move": "hyper+1" } ] } }
+        """#)
+        #expect(loaded.tiling.switchKeys.isEmpty)
+    }
+
     @Test func twoWorkspacesWithTheSameNameAreAnError() {
         #expect(configErrorMessage {
             try config(#"{ "tiling": { "workspaces": [ { "name": "web" }, { "name": "web" } ] } }"#)

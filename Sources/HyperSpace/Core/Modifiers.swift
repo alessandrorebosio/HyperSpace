@@ -91,11 +91,17 @@ struct Modifiers: OptionSet, Hashable {
         (contains(.ctrl) ? "⌃" : "") + (contains(.alt) ? "⌥" : "") + (contains(.shift) ? "⇧" : "") + (contains(.cmd) ? "⌘" : "")
     }
 
+    /// The names of a combination ("ctrl + alt+h" → ctrl, alt, h), trimmed. Empty names are
+    /// kept ("ctrl++alt"), for the parsers to refuse.
+    static func tokens(_ text: String) -> [String] {
+        text.split(separator: "+", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
     /// Parses a modifier-only list such as "ctrl+alt". Empty string means no modifiers; an
     /// empty name in a list ("ctrl++alt", "+") is an error, as in `KeyCombo` and `RemapTarget`.
     static func parse(_ text: String) throws -> Modifiers {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
-        let tokens = text.split(separator: "+", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        let tokens = tokens(text)
         return try parse(tokens: tokens) { ConfigError($0.isEmpty ? "a modifier is missing in '\(text)'" : "unknown modifier '\($0)'") }
     }
 }
@@ -106,8 +112,7 @@ struct KeyCombo: Equatable {
 
     /// Parses "hyper+h", "cmd+shift+return", "cmd+-" (the last token is the key).
     static func parse(_ text: String) throws -> KeyCombo {
-        let tokens = text.split(separator: "+", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+        let tokens = Modifiers.tokens(text)
         guard let name = tokens.last, !name.isEmpty, let key = KeyCodes.lookup(name) else {
             throw ConfigError("unknown key in '\(text)'")
         }

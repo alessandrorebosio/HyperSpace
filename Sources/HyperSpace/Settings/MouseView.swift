@@ -70,7 +70,7 @@ private struct MouseRuleRow: View {
                    active: capture.field == .action(rule.id)) {
                 model.toggleCapture(.action(rule.id))
             }
-            GroupedChoiceMenu(id: rule.id, help: "Choose an action", groups: MouseModel.presetGroups,
+            GroupedChoiceMenu(id: rule.id, help: "Choose an action", label: "Choose the action of \(name)", groups: MouseModel.presetGroups,
                               last: (label: "Disable Button", value: "none")) { model.setAction($0, for: rule.id) }
                 .equatable()
         }

@@ -4,12 +4,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = ConfigStore()
     private let remapper = KeyboardRemapper()
     private let windowManager = WindowManager()
-    /// The tap is captured here, on the main thread: the holds are set from the multitouch thread.
-    private lazy var edgeSliders = EdgeSliders(
-        onHoldChange: { [eventTap] held in eventTap.setPointerHeld(held) },
-        onCornerClicksHeld: { [eventTap] held, grace in eventTap.setCornerClicksHeld(held, grace: grace) },
-        onAction: { [weak self] action in self?.runner.run(action) }
-    )
+    /// Made with the Accessibility permission (`applyTrusted`), not before: quitting without
+    /// it must not create the tap and the sliders just to stop them.
+    private var madeEdgeSliders: EdgeSliders?
+    private var edgeSliders: EdgeSliders {
+        if let madeEdgeSliders { return madeEdgeSliders }
+        // The tap is captured here, on the main thread: the holds are set from the multitouch thread.
+        let sliders = EdgeSliders(
+            onHoldChange: { [eventTap] held in eventTap.setPointerHeld(held) },
+            onCornerClicksHeld: { [eventTap] held, grace in eventTap.setCornerClicksHeld(held, grace: grace) },
+            onAction: { [weak self] action in self?.runner.run(action) }
+        )
+        madeEdgeSliders = sliders
+        return sliders
+    }
     private lazy var overview = WorkspaceOverview(host: WorkspaceOverview.Host(
         workspaces: { [unowned self] in windowManager.summaries() },
         focused: { [unowned self] in windowManager.focusedWorkspace },
@@ -151,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "HyperSpace \(AppInfo.version) — \(Date().formatted(date: .numeric, time: .standard))",
             "macOS \(ProcessInfo.processInfo.operatingSystemVersionString), up \(Int(ProcessInfo.processInfo.systemUptime / 60)) min",
             "Accessibility: \(Permissions.isTrusted(prompt: false) ? "granted" : "missing"), launched at login: \(launchedAtLogin)",
-            "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every 5 s)" : "available")",
+            "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every \(Int(EventTap.tapRetryInterval)) s)" : "available")",
             "Devices: " + (Peripherals.batteries().map { "\($0.name) \($0.percent)%\($0.charging ? " charging" : "")" }.joined(separator: ", ").nilIfEmpty ?? "none with a battery"),
             "Keyboard: \(eventTap.isKeyboardLocked ? "locked" : "active"); keyboards: " +
                 remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", "),
@@ -164,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             : "off")
             + "; corners: " + (corners.isEmpty ? "none" : corners.joined(separator: ", "))
             + (trackpad.isActive
-                ? "; " + (edgeSliders.isAvailable ? "\(edgeSliders.deviceCount) trackpad(s)" : "MultitouchSupport not available")
+                ? "; " + (madeEdgeSliders.map { $0.isAvailable ? "\($0.deviceCount) trackpad(s)" : "MultitouchSupport not available" } ?? "not started")
                 : ""))
         for problem in statusMenu.problems { lines.append("Problem: \(problem.text)") }
         lines.append(windowManager.debugReport())
@@ -173,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         remapper.reset()
-        edgeSliders.stop()
+        madeEdgeSliders?.stop()
         windowManager.saveState()
         windowManager.restoreHiddenWindows()
     }

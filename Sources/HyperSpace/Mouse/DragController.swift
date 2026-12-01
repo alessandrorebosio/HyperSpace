@@ -15,6 +15,8 @@ final class DragController {
     private struct Pending {
         var point: CGPoint?
         var scheduled = false
+        /// Counts the drags: a point waiting from one drag is never handed to the next.
+        var drag = 0
     }
 
     private let pending = OSAllocatedUnfairLock(initialState: Pending())
@@ -25,24 +27,39 @@ final class DragController {
     }
 
     func begin(_ mode: DragMode, at point: CGPoint) {
+        // A point of the last drag still waiting is dropped: it is not this drag's.
+        pending.withLockUnchecked { state in
+            state.drag += 1
+            state.point = nil
+        }
         DispatchQueue.main.async { [self] in windowManager.beginDrag(mode, at: point) }
     }
 
     func update(_ point: CGPoint) {
-        let schedule = pending.withLockUnchecked { state -> Bool in
+        let drag = pending.withLockUnchecked { state -> Int? in
             state.point = point
-            guard !state.scheduled else { return false }
+            guard !state.scheduled else { return nil }
             state.scheduled = true
-            return true
+            return state.drag
         }
-        guard schedule else { return }
-        DispatchQueue.main.async { [self] in
-            let latest = pending.withLockUnchecked { state -> CGPoint? in
-                state.scheduled = false
-                defer { state.point = nil }
-                return state.point
-            }
-            if let latest { windowManager.updateDrag(to: latest) }
+        guard let drag else { return }
+        DispatchQueue.main.async { [self] in deliver(drag) }
+    }
+
+    /// Main thread: hands the latest point to the window manager, if it belongs to the drag
+    /// `drag` was scheduled for. One of a drag begun meanwhile waits until that drag's begin
+    /// (queued after this) has run.
+    private func deliver(_ drag: Int) {
+        let (latest, later) = pending.withLockUnchecked { state -> (CGPoint?, Int?) in
+            guard state.drag == drag else { return (nil, state.drag) }
+            state.scheduled = false
+            defer { state.point = nil }
+            return (state.point, nil)
+        }
+        if let later {
+            DispatchQueue.main.async { [self] in deliver(later) }
+        } else if let latest {
+            windowManager.updateDrag(to: latest)
         }
     }
 
