@@ -98,3 +98,7 @@ Key names: [Keyboard](docs/03-keyboard.md#key-names).
 - macOS Spaces are not created or managed: the windows of the visible Space on each display are tiled.
 
 Details in [docs/10](docs/10-permissions-troubleshooting-build.md#permissions).
+
+## License
+
+MIT: see [LICENSE](LICENSE).
