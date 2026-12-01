@@ -46,7 +46,7 @@ final class EdgeSliders {
     private var deviceList: CFArray?
     private var devices: [UnsafeMutableRawPointer] = []
     private var config = TrackpadConfig()
-    /// Set while a slider is on: trackpads connected later, and wakes, restart the listening.
+    /// Set while a slider or a corner is on: trackpads connected later, and wakes, restart the listening.
     private var deviceWatcher: DeviceWatcher?
     private let restartDebouncer = Debouncer(delay: 1)
 

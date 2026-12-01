@@ -1,6 +1,6 @@
 # 6. Tiling
 
-Tiling is implemented by `Tiling/WindowManager.swift` (and its `WindowManager+*.swift` extensions), `Layout.swift` and `ColumnLayout.swift`. Enable it with `tiling.enabled` (default `true`) or the *Tile windows* switch.
+Tiling is implemented by `Tiling/WindowManager.swift` (and its `WindowManager+*.swift` extensions), `Layout.swift` and `ColumnLayout.swift`. Enable it with `tiling.enabled` (default `true`) or the *Tiling* switch.
 When it is off, HyperSpace stops observing apps, brings every parked window back (without waiting for slow apps; only quitting waits, up to 1.5 s) and discards its window state, columns and per-display layouts included: turned on again, it starts from the saved state like a launch.
 
 ## What gets tiled

@@ -57,13 +57,13 @@ enum ConfigWriter {
     /// Refusal to edit a file that exists but is not a JSON object: starting from an empty
     /// one would replace everything the user wrote with the one change.
     struct SyntaxError: LocalizedError {
-        static let message = "config.json has a syntax error: fix it before changing settings"
+        static let message = "The config file has a syntax error: fix it before changing settings"
         var errorDescription: String? { Self.message }
     }
 
     /// Refusal to edit a file that is there but cannot be read, for the same reason.
     struct UnreadableError: LocalizedError {
-        var errorDescription: String? { "config.json cannot be read: check its permissions before changing settings" }
+        var errorDescription: String? { "The config file cannot be read: check its permissions before changing settings" }
     }
 
     /// Refusal to write over a file that is no longer as the caller read it (`ifCurrent`).

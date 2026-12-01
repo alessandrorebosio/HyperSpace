@@ -29,7 +29,7 @@ struct RawConfig: Decodable {
         var dragModifier: String?
         var buttons: [Button]?
     }
-    /// Sliders along the left and right edges of the trackpad, and actions on its corners.
+    /// Sliders along the edges of the trackpad, and actions on its corners.
     struct Trackpad: Decodable {
         var edgeSliders: Bool?
         var leftEdge: String?
@@ -305,7 +305,7 @@ enum TrackpadCorner: String, CaseIterable {
     case topLeft, topRight, bottomLeft, bottomRight
 }
 
-/// The edge sliders of the trackpad (one finger slid up or down along the left or right edge)
+/// The edge sliders of the trackpad (one finger slid along an edge: left, right, top or bottom)
 /// and its corners (an action run by a double tap with one finger).
 struct TrackpadConfig: Equatable {
     static let defaultEdgeSliders = false

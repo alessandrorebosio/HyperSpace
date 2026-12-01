@@ -14,13 +14,13 @@
 - **Manual reload**: the [`reload`](05-actions.md) action (`hyper+escape` in the default config).
 - What a reload applies: HID remaps always; tap and tiling only with the Accessibility permission (see [Architecture](01-architecture.md)).
 - **Edits from the UI**: the Settings window rewrites the file with `ConfigWriter` (only touched keys change, stable key order, one line per binding/remap);
-  the watcher then applies it like a manual edit. Nothing is written when the new text is identical to the file, so a no-op edit causes no reload. A file that is there but cannot be read (its permissions) is never written over: the change is refused (`config.json cannot be read: check its permissions before changing settings`), as for a file with a syntax error. The file gets reformatted. **Unknown keys are preserved at section level only**: a key Settings does not know, in `keyboard`, `mouse`, `trackpad`, `tiling` or at the top, stays; but the lists Settings edits (`keyboard.remap`, `mouse.buttons`, `tiling.workspaces`, `tiling.assign`) are rebuilt from what the pages show, so an unknown key inside one of their entries is lost when that list is saved (`keyboard.bindings` is edited entry by entry and keeps them). A list that becomes empty is left out of the file. JSON has no comments.
+  the watcher then applies it like a manual edit. Nothing is written when the new text is identical to the file, so a no-op edit causes no reload. A file that is there but cannot be read (its permissions) is never written over: the change is refused (`The config file cannot be read: check its permissions before changing settings`), as for a file with a syntax error. The file gets reformatted. **Unknown keys are preserved at section level only**: a key Settings does not know, in `keyboard`, `mouse`, `trackpad`, `tiling` or at the top, stays; but the lists Settings edits (`keyboard.remap`, `mouse.buttons`, `tiling.workspaces`, `tiling.assign`) are rebuilt from what the pages show, so an unknown key inside one of their entries is lost when that list is saved (`keyboard.bindings` is edited entry by entry and keeps them). A list that becomes empty is left out of the file. JSON has no comments.
 
 ## Errors
 
 - Invalid JSON → `invalid JSON: …`; a wrong type or a missing required key names the place and what was expected (`Config.describe`): `keyboard.bindings[1].keys: expected text`, `keyboard.bindings[0]: missing "action"`.
 - A blank file (empty, or only spaces and newlines) is an empty config, not an error: every default applies.
-- Semantic errors (unknown action, key or layout, rule for a missing workspace, too many combinations…) → a `ConfigError` message.
+- Semantic errors (unknown action, key or layout, rule for a missing workspace, two workspaces with the same name, too many combinations…) → a `ConfigError` message.
 - On error the menu bar icon becomes ⚠︎ (and is shown even when tiling is off), the top of the menu shows `Config error: …` (click: opens the file) and **the last valid
   config stays active**. The error clears on the next successful load.
 - **Unknown JSON keys are silently ignored** (plain `Decodable`): a typo such as `"gaps"` instead of `"gap"` produces no error and the default applies.
@@ -113,7 +113,7 @@ Every section and key is optional.
 | `scratchpad.width` / `.height` | number | `0.6` / `0.7` | fractions of the display's visible area, clamped to 0.2…1 |
 | `floating` | `[string]` | `[]` | Bundle ids that are never tiled |
 | `floatingWindows[]` | `{ app?, title }` | `[]` | `title` required and non-empty (entries with an empty title are dropped); `app` absent or empty = any app |
-| `workspaces[]` | `{ name?, switch?, move?, display? }` | `[]` | missing/empty `name` = 1-based position; empty `switch`/`move` = no shortcut; `display` pins the workspace to a display: `"main"`, a number, a monitor name or UUID (see [Workspaces](07-workspaces-and-displays.md#pinned-workspaces)) |
+| `workspaces[]` | `{ name?, switch?, move?, display? }` | `[]` | missing/empty `name` = 1-based position; two workspaces with the same name are an error; empty `switch`/`move` = no shortcut; `display` pins the workspace to a display: `"main"`, a number, a monitor name or UUID (see [Workspaces](07-workspaces-and-displays.md#pinned-workspaces)) |
 | `assign[]` | `{ app, workspace }` | `[]` | `workspace` is a name or a 1-based number; if it does not exist → error |
 
 The UI moves gap and padding in steps of 2; both are limited to 0–64 in the file as well (a larger or smaller value is clamped).

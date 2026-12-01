@@ -96,7 +96,7 @@ make clean      # remove .build, .build-clt (CI's Command Line Tools build), .sw
 make test
 ```
 
-Tests use **Swift Testing** (`Tests/HyperSpaceTests/`, one file per subject, shared helpers in `TestHelpers.swift`: `config`, `withTemporaryDirectory`, `waitUntil`, `makeScreen`). File tests work on temporary folders; no test reads or writes the real config, `UserDefaults` or the saved workspace state, and none creates a settings model (they write the real config). **Use `make test`, not plain `swift test`**: with only the Command Line Tools, SwiftPM does not always hand the Swift Testing macro plugin
+Tests use **Swift Testing** (`Tests/HyperSpaceTests/`, one file per subject, shared helpers in `TestHelpers.swift`: `config`, `action`, `configErrorMessage`, `maskHas`, `withTemporaryDirectory`, `waitUntil`, `makeScreen`, `repositoryRoot`). File tests work on temporary folders; no test reads or writes the real config, `UserDefaults` or the saved workspace state, and none creates a settings model (they write the real config). **Use `make test`, not plain `swift test`**: with only the Command Line Tools, SwiftPM does not always hand the Swift Testing macro plugin
 to the compiler and fails with `plugin for module 'TestingMacros' not found`. The Makefile passes it explicitly (`-Xswiftc -load-plugin-library … libTestingMacros.dylib`, found next to the active `swift`) when it exists.
 
 What is covered:

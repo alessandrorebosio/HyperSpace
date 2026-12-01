@@ -35,7 +35,7 @@ final class ManagedWindow {
     var crossDisplayTarget: CGRect?
     /// Out of the tiling and the workspaces: shown centered above the others on demand.
     var scratchpad = false
-    /// A scratchpad window on screen (it stays there across workspace switches).
+    /// A scratchpad window on screen (a workspace switch hides it).
     var scratchpadShown = false
     /// When it last had the focus: tells which window of its app you work in.
     var focusedAt = Date.distantPast
