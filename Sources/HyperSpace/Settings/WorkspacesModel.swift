@@ -3,7 +3,7 @@ import Combine
 
 /// State of the Workspaces page: the workspaces with their shortcuts and display, and the app
 /// rules. Changes go to the file through the shared `TilingModel`.
-final class WorkspacesModel: ObservableObject {
+final class WorkspacesModel: ObservableObject, TilingPage {
     typealias Workspace = TilingModel.Workspace
     typealias Assignment = TilingModel.Assignment
 
@@ -35,10 +35,6 @@ final class WorkspacesModel: ObservableObject {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    private func edit(_ change: () -> Void) {
-        guard let store else { return change() }
-        store.edit(change)
-    }
 
     /// A name is being typed: a reload waits for it.
     var isRenaming: Bool { renameSave.isPending }

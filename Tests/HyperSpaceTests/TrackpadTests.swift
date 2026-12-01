@@ -3,8 +3,10 @@ import Foundation
 import Testing
 @testable import HyperSpace
 
+/// One finger (or `id`) at x, y on the trackpad.
+private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [EdgeTouch(id: id, x: x, y: y)] }
+
 @Suite struct EdgeSliderTests {
-    private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [EdgeTouch(id: id, x: x, y: y)] }
 
     @Test func slideUpAndDownOnTheRightEdge() {
         var tracker = EdgeSliderTracker(left: .brightness, right: .volume)
@@ -60,7 +62,6 @@ import Testing
 }
 
 @Suite struct HorizontalEdgeTests {
-    private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [EdgeTouch(id: id, x: x, y: y)] }
 
     @Test func bottomEdgeSeeksSideways() {
         var tracker = EdgeSliderTracker(left: .none, right: .none, bottom: .seek)

@@ -39,8 +39,7 @@ enum Pointer {
         for type in [down, up] {
             guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: location, mouseButton: button) else { return }
             configure(event)
-            event.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-            event.post(tap: .cghidEventTap)
+            event.postAsOurs()
         }
     }
 }

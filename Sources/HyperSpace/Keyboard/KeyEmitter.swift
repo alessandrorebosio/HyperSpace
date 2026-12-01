@@ -17,7 +17,6 @@ enum KeyEmitter {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { return }
         event.flags = flags
         if isRepeat { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
-        event.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-        event.post(tap: .cghidEventTap)
+        event.postAsOurs()
     }
 }

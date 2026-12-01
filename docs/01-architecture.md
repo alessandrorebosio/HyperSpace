@@ -97,7 +97,7 @@ AppDelegate.apply
 - Without Accessibility `applyTrusted` is not called: only HID remaps are active. A 1 s timer polls until the permission arrives, then applies the already-loaded config.
 - A tap disabled by the system (`tapDisabledByTimeout`/`ByUserInput`) is re-enabled in the callback. Events were missed meanwhile, so what was held is reset: the keys and combination modifiers held, the button-ups still owed to a swallowed press, the clicks dropped for a corner tap, a modifier-drag in progress.
 - A tap that cannot be created (the grant withdrawn, say) is tried again every 5 s and reported while it fails (`EventTap.tapAvailabilityDidChange`, shown as the menu bar's *Event tap unavailable* problem); a keyboard lock is refused or lifted meanwhile.
-- Events HyperSpace generates (synthetic keys, the `click` and `navigate` actions, the click on an empty display's desktop) are stamped with `EventTap.syntheticMarker` (`0x48595045`) in `eventSourceUserData`; the tap lets them through untouched.
+- Events HyperSpace generates (synthetic keys, the `click` and `navigate` actions, the click on an empty display's desktop) are stamped with `EventTap.syntheticMarker` (`0x48595045`) in `eventSourceUserData` and posted by `CGEvent.postAsOurs()`; the tap lets them through untouched (`isOurs`).
 
 ## Events the tap subscribes to
 

@@ -151,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "HyperSpace \(AppInfo.version) — \(Date().formatted(date: .numeric, time: .standard))",
             "macOS \(ProcessInfo.processInfo.operatingSystemVersionString), up \(Int(ProcessInfo.processInfo.systemUptime / 60)) min",
             "Accessibility: \(Permissions.isTrusted(prompt: false) ? "granted" : "missing"), launched at login: \(launchedAtLogin)",
-            "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every 5 s)" : "available")",
+            "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every \(Int(EventTap.tapRetryInterval)) s)" : "available")",
             "Devices: " + (Peripherals.batteries().map { "\($0.name) \($0.percent)%\($0.charging ? " charging" : "")" }.joined(separator: ", ").nilIfEmpty ?? "none with a battery"),
             "Keyboard: \(eventTap.isKeyboardLocked ? "locked" : "active"); keyboards: " +
                 remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", "),

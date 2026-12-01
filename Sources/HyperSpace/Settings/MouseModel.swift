@@ -1,10 +1,10 @@
 import AppKit
 import Combine
 
-/// State of the mouse settings. Every change is written to config.json at once;
+/// State of the mouse settings. Every change is written to the config file at once;
 /// the config watcher then applies it to the event tap.
 final class MouseModel: ObservableObject, FileBackedModel {
-    struct Rule: Identifiable, Equatable {
+    struct Rule: RecordedRule, Equatable {
         var id = UUID()
         /// CGEvent button number: 2 = middle, 3 = back, 4 = forward, …
         var button: Int?
@@ -250,16 +250,14 @@ final class MouseModel: ObservableObject, FileBackedModel {
         let reverse = mouse["reverseScroll"] as? Bool ?? TapConfig.defaultReverseScroll
         assignIfChanged(reverse, to: &reverseScroll)
         // In the order of the file: when two rules share a button, the last one wins.
-        var loaded = (mouse["buttons"] as? [[String: Any]] ?? []).map {
+        let loaded = (mouse["buttons"] as? [[String: Any]] ?? []).map {
             let text = $0["modifiers"] as? String ?? ""
             let modifiers = try? Modifiers.parse(text)
             return Rule(button: $0["button"] as? Int, modifiers: modifiers ?? [],
                         action: $0["action"] as? String ?? "", invalidModifiers: modifiers == nil ? text : nil)
         }
-        let ids = reusedIDs(for: loaded.map(\.key), from: rules.map { ($0.key, $0.id) })
-        for index in loaded.indices { loaded[index].id = ids[index] }
-        // A mapping being recorded is not in the file yet: it stays.
-        assignIfChanged(loaded + rules.filter { !$0.isComplete && !ids.contains($0.id) }, to: &rules)
+        // A rule being recorded is not in the file yet: it stays.
+        assignIfChanged(reloaded(loaded, replacing: rules), to: &rules)
         sync.didLoad(config, snapshot)
     }
 

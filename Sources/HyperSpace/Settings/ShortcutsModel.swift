@@ -7,9 +7,6 @@ import Foundation
 final class ShortcutsModel: ObservableObject {
     @Published private(set) var shortcuts: [TilingModel.Shortcut] = []
 
-    /// The writer the four window pages share.
-    weak var store: TilingModel?
-
     /// The shortcut of `action`, empty when it has none.
     func keys(for action: String) -> String {
         shortcuts.first { $0.action == action }?.keys ?? ""

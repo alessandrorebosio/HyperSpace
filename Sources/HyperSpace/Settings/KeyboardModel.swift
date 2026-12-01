@@ -2,9 +2,9 @@ import AppKit
 import Combine
 
 /// State of the Keyboard page: the key remaps and the keyboard lock. Every remap change is
-/// written to config.json at once; the config watcher then applies it to the keyboards.
+/// written to the config file at once; the config watcher then applies it to the keyboards.
 final class KeyboardModel: ObservableObject, FileBackedModel {
-    struct Rule: Identifiable, Equatable {
+    struct Rule: RecordedRule, Equatable {
         var id = UUID()
         var from: String
         var to: String
@@ -285,14 +285,12 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
             RawConfig.Remap(from: $0["from"] as? String ?? "", to: $0["to"] as? String ?? "", keyboard: $0["keyboard"] as? String)
         }
         // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
-        var loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
+        let loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
             let option = Self.keyboardOption($0.keyboard)
             return Rule(from: $0.from, to: $0.to, keyboard: option, keyboardText: $0.keyboard == option ? nil : $0.keyboard)
         }
-        let ids = reusedIDs(for: loaded.map(\.key), from: rules.map { ($0.key, $0.id) })
-        for index in loaded.indices { loaded[index].id = ids[index] }
         // A rule being recorded is not in the file yet: it stays.
-        assignIfChanged(loaded + rules.filter { !$0.isComplete && !ids.contains($0.id) }, to: &rules)
+        assignIfChanged(reloaded(loaded, replacing: rules), to: &rules)
         sync.didLoad(config, remapEntries)
     }
 

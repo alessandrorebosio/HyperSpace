@@ -5,7 +5,7 @@ import Foundation
 /// State of the Tiling page: on or off, the layout, the spacing, the accordion's edges, the
 /// pointer. The three other window pages read `enabled` for their *Tiling is off* notice.
 /// Changes go to the file through the shared `TilingModel`.
-final class TilingOptionsModel: ObservableObject {
+final class TilingOptionsModel: ObservableObject, TilingPage {
     /// The options as the file takes them: what is compared to write only a change.
     struct Values: Equatable {
         var enabled: Bool
@@ -52,10 +52,6 @@ final class TilingOptionsModel: ObservableObject {
         adjusted = []
     }
 
-    private func edit(_ change: () -> Void) {
-        guard let store else { return change() }
-        store.edit(change)
-    }
 
     // MARK: - Editing
 

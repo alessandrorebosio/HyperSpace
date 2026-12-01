@@ -118,9 +118,7 @@ struct WorkspaceRestorer {
 
     func window(_ index: Int) -> WorkspaceState.Window { windows[index] }
 
-    /// Saved windows no window was found for yet (apps not reopened so far).
-    var unclaimed: [WorkspaceState.Window] { unclaimedIndices.map { windows[$0] } }
-
-    /// Their indices in the saved state (its columns are written with them).
+    /// The saved windows no window was found for yet (apps not reopened so far), by their
+    /// index in the saved state (its columns are written with them).
     var unclaimedIndices: [Int] { windows.indices.filter { !claimed.contains($0) } }
 }

@@ -81,7 +81,7 @@ final class EventTap {
     /// tap being much shorter.
     private static let holdTimeout: UInt64 = 500_000_000
     /// How often a tap the system refused is tried again.
-    private static let tapRetryInterval: TimeInterval = 5
+    static let tapRetryInterval: TimeInterval = 5
 
     init(drag: DragController, onAction: @escaping (Action) -> Void, onOverview: @escaping (Bool) -> Void) {
         self.drag = drag
@@ -135,8 +135,9 @@ final class EventTap {
         guard translated != pushedConfig else { return }
         pushedConfig = translated
         onTapThread { [self] in
+            // The keys and buttons held are forgotten with the old config.
             if state.setConfig(translated) { closeOverview() }
-            resetTransientState(mouse: true, holds: true)
+            resetPointerState(holds: true)
             updateMask()
         }
     }
@@ -154,6 +155,11 @@ final class EventTap {
         if state.resetKeys() { closeOverview() }
         guard mouse else { return }
         state.clearButtons()
+        resetPointerState(holds: holds)
+    }
+
+    /// Tap thread: the clicks dropped and the drag in progress, and the holds when `holds`.
+    private func resetPointerState(holds: Bool) {
         droppedClicks = (false, false)
         cancelDrag()
         guard holds else { return }
@@ -366,7 +372,7 @@ final class EventTap {
         default:
             break
         }
-        if event.getIntegerValueField(.eventSourceUserData) == Self.syntheticMarker { return pass }
+        if event.isOurs { return pass }
         if keyboardLocked {
             switch type {
             case .keyDown, .keyUp, .flagsChanged: return nil
@@ -531,4 +537,16 @@ final class EventTap {
 private let tapCallback: CGEventTapCallBack = { _, type, event, refcon in
     guard let refcon else { return Unmanaged.passUnretained(event) }
     return Unmanaged<EventTap>.fromOpaque(refcon).takeUnretainedValue().handle(type, event)
+}
+
+extension CGEvent {
+    /// Stamped as ours, so the tap lets it through untouched (also while the keyboard is
+    /// locked), then posted.
+    func postAsOurs() {
+        setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
+        post(tap: .cghidEventTap)
+    }
+
+    /// One of the events we posted.
+    var isOurs: Bool { getIntegerValueField(.eventSourceUserData) == EventTap.syntheticMarker }
 }

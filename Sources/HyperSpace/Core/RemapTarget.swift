@@ -14,8 +14,7 @@ enum RemapTarget: Equatable {
     static func parse(_ text: String) throws -> RemapTarget {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { throw ConfigError("empty remap target") }
         // Empty names are kept, to be refused ("ctrl++alt"), as in `KeyCombo` and `Modifiers`.
-        let tokens = text.split(separator: "+", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        let tokens = Modifiers.tokens(text).map { $0.lowercased() }
         guard !tokens.contains(where: \.isEmpty) else { throw ConfigError("a key is missing in remap target '\(text)'") }
 
         if tokens.count == 1, let hid = KeyCodes.lookup(tokens[0])?.hidUsage {

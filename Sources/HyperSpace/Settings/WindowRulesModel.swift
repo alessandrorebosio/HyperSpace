@@ -3,7 +3,7 @@ import Foundation
 
 /// State of the Window Rules page: the floating rules (whole apps and titles) and the
 /// scratchpad apps with their shortcuts. Changes go to the file through the shared `TilingModel`.
-final class WindowRulesModel: ObservableObject {
+final class WindowRulesModel: ObservableObject, TilingPage {
     typealias ScratchpadApp = TilingModel.ScratchpadApp
 
     /// Bundle identifiers of apps whose windows are never tiled.
@@ -15,11 +15,6 @@ final class WindowRulesModel: ObservableObject {
 
     /// The writer the four window pages share.
     weak var store: TilingModel?
-
-    private func edit(_ change: () -> Void) {
-        guard let store else { return change() }
-        store.edit(change)
-    }
 
     /// Every shortcut of the page, for the duplicate check.
     var shortcutKeys: [String] { scratchpadApps.flatMap { [$0.toggleKeys, $0.tileKeys] } }

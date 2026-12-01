@@ -3,6 +3,11 @@ import Foundation
 import Testing
 @testable import HyperSpace
 
+/// A workspace of the Workspaces page.
+private func workspace(_ name: String, switchKeys: String = "", display: String = "") -> TilingModel.Workspace {
+    TilingModel.Workspace(name: name, switchKeys: switchKeys, moveKeys: "", display: display)
+}
+
 // The pure functions behind the Settings pages: static, so no page model (which saves to the
 // real config) is ever created.
 
@@ -110,10 +115,6 @@ import Testing
 
 /// App rules follow their workspace by identity; names are only saved when valid.
 @Suite struct WorkspaceIdentityTests {
-    private func workspace(_ name: String) -> TilingModel.Workspace {
-        TilingModel.Workspace(name: name, switchKeys: "", moveKeys: "")
-    }
-
     @Test func rulesResolveByNameOrNumber() {
         let spaces = [workspace("web"), workspace("code")]
         let rules = TilingModel.assignments(from: [
@@ -205,10 +206,6 @@ import Testing
 
 /// Removing a workspace, and what the confirmation lists.
 @Suite struct WorkspaceRemovalTests {
-    private func workspace(_ name: String, switchKeys: String = "", display: String = "") -> TilingModel.Workspace {
-        TilingModel.Workspace(name: name, switchKeys: switchKeys, moveKeys: "", display: display)
-    }
-
     /// Its app rules go off the page too, not only out of the file; rules naming no workspace stay.
     @Test func itsRulesGoWithIt() {
         let spaces = [workspace("web"), workspace("code")]
@@ -317,6 +314,19 @@ import Testing
         let ids = reusedIDs(for: ["x", "y", "x", "z"], from: [("x", a), ("y", b), ("z", c)])
         #expect(ids[0] == a && ids[1] == b && ids[3] == c)
         #expect(![a, b, c].contains(ids[2]))
+    }
+
+    /// A reload keeps the ids of the rules it finds again and the rule being recorded.
+    @Test func reloadedRulesKeepIdsAndTheOneBeingRecorded() {
+        typealias Rule = KeyboardModel.Rule
+        let shown = Rule(from: "caps_lock", to: "escape", keyboard: KeyboardTarget.allText)
+        let recording = Rule(from: "f5", to: "", keyboard: KeyboardTarget.allText)
+        let fromFile = [Rule(from: "caps_lock", to: "escape", keyboard: KeyboardTarget.allText),
+                        Rule(from: "f1", to: "f2", keyboard: KeyboardTarget.allText)]
+        let rules = reloaded(fromFile, replacing: [shown, recording])
+        #expect(rules.map(\.id).first == shown.id)
+        #expect(rules.map(\.from) == ["caps_lock", "f1", "f5"])
+        #expect(rules.last?.id == recording.id)
     }
 
     @Test func recordedShortcutInput() {

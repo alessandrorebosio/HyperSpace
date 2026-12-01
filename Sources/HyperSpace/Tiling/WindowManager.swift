@@ -159,6 +159,8 @@ final class WindowManager {
         static let focusRetry: TimeInterval = 0.15
         /// Some apps put a new window on screen a moment after announcing it.
         static let newWindowSettle: TimeInterval = 0.25
+        /// An app launched less than this ago is still opening (its windows are new ones).
+        static let recentLaunch: TimeInterval = 30
         /// Apps resize themselves for the new display's scale a moment after a move across displays.
         static let crossDisplaySettle: [TimeInterval] = [0.3, 0.8]
         /// macOS relocates the windows of a removed display a moment after saying it is gone.
@@ -390,7 +392,7 @@ final class WindowManager {
         scoped {
             let pid = app.processIdentifier
             guard app.activationPolicy == .regular, !launches.contains(pid),
-                  app.launchDate.map({ Date().timeIntervalSince($0) < 30 }) ?? !app.isFinishedLaunching,
+                  app.launchDate.map({ Date().timeIntervalSince($0) < Delay.recentLaunch }) ?? !app.isFinishedLaunching,
                   !windows.values.contains(where: { $0.pid == pid }),
                   let workspace = focusedWorkspace else { return }
             log.debug("launch of \(app.bundleIdentifier ?? "?", privacy: .public) from workspace \(workspace)")

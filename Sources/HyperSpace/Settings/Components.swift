@@ -265,17 +265,16 @@ struct RuleRowLayout<First: View, Second: View, Trailing: View>: View {
     /// On one line, the second part sits before the trailing controls (a picker) rather than
     /// next to the first (an arrow and a target).
     var secondAtEnd = false
-    var spacing = Metrics.ruleSpacing
+    private let spacing = Metrics.ruleSpacing
     /// Put before the second part when it has a line of its own ("On" before a keyboard).
     var secondLabel: String?
     let first: First
     let second: Second
     let trailing: Trailing
 
-    init(secondAtEnd: Bool = false, spacing: CGFloat = Metrics.ruleSpacing, secondLabel: String? = nil,
+    init(secondAtEnd: Bool = false, secondLabel: String? = nil,
          @ViewBuilder first: () -> First, @ViewBuilder second: () -> Second, @ViewBuilder trailing: () -> Trailing) {
         self.secondAtEnd = secondAtEnd
-        self.spacing = spacing
         self.secondLabel = secondLabel
         self.first = first()
         self.second = second()

@@ -223,9 +223,7 @@ enum MediaKey: String {
                 data1: keyType << 16 | state, data2: -1
             )
             guard let cgEvent = event?.cgEvent else { continue }
-            // Ours: let through by the tap, also while the keyboard is locked.
-            cgEvent.setIntegerValueField(.eventSourceUserData, value: EventTap.syntheticMarker)
-            cgEvent.post(tap: .cghidEventTap)
+            cgEvent.postAsOurs()
         }
     }
 }

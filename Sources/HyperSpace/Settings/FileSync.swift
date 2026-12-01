@@ -198,11 +198,6 @@ struct FileSync<Snapshot> {
     }
 }
 
-extension FileSync where Snapshot == Void {
-    /// For a slice with no values of its own to compare.
-    mutating func didLoad(_ root: [String: Any]) { didLoad(root, ()) }
-}
-
 /// A settings model that follows the file: `ConfigStore.didLoad` makes it reload when the part
 /// of the file it shows changed, unless the user is in the middle of an edit. A model gives its
 /// `FileSync`, how it reads the file (`load`) and how it writes its values (`save`); following
@@ -276,6 +271,24 @@ func reusedIDs<Key: Hashable>(for keys: [Key], from old: [(key: Key, id: UUID)])
         available[key] = ids
         return id
     }
+}
+
+/// A row of the Keyboard or Mouse page: recorded in parts, saved once complete.
+protocol RecordedRule: Identifiable where ID == UUID {
+    var id: UUID { get set }
+    /// Every part recorded: only complete rules are in the file.
+    var isComplete: Bool { get }
+    /// What the rule is, to keep its id across reloads.
+    var key: [String] { get }
+}
+
+/// The rules read from the file, with the ids of the same rules shown before (their rows keep
+/// their identity), followed by the rules of `current` being recorded (not in the file yet).
+func reloaded<Rule: RecordedRule>(_ loaded: [Rule], replacing current: [Rule]) -> [Rule] {
+    var loaded = loaded
+    let ids = reusedIDs(for: loaded.map(\.key), from: current.map { ($0.key, $0.id) })
+    for index in loaded.indices { loaded[index].id = ids[index] }
+    return loaded + current.filter { !$0.isComplete && !ids.contains($0.id) }
 }
 
 extension Array where Element: Identifiable {

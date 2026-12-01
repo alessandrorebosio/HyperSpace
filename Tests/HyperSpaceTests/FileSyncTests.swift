@@ -166,7 +166,7 @@ import Testing
     /// A reload that comes while the user edits is remembered, not lost; one that changes nothing is not.
     @Test func reloadWaitsForTheEdit() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
-        sync.didLoad(["mouse": ["reverseScroll": true]])
+        sync.didLoad(["mouse": ["reverseScroll": true]], ())
         let same = sync.fileLoaded(["mouse": ["reverseScroll": true]], editing: true) == .reload
         #expect(!same && !sync.reloadDeferred)
         let whileEditing = sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: true) == .reload
@@ -180,7 +180,7 @@ import Testing
     @Test func anEditCatchesUpWithAFileNotLoadedYet() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
         let read: [String: Any] = ["mouse": ["reverseScroll": true]]
-        sync.didLoad(read)
+        sync.didLoad(read, ())
         #expect(!sync.reloadDeferred)
         #expect(sync.takeDeferredReload(from: read) == nil)
         // Another section changed: not this model's business.
@@ -191,14 +191,14 @@ import Testing
         #expect(sync.takeDeferredReload(from: edited) != nil)
         // Still differs until the model has shown it.
         #expect(sync.takeDeferredReload(from: edited) != nil)
-        sync.didLoad(edited)
+        sync.didLoad(edited, ())
         #expect(sync.takeDeferredReload(from: edited) == nil)
     }
 
     /// A reload skipped while editing is taken when the edit ends, and only once.
     @Test func aSkippedReloadIsTakenOnce() {
         var sync = FileSync<Void>(SyncedSlice(sections: "mouse"))
-        sync.didLoad(["mouse": ["reverseScroll": true]])
+        sync.didLoad(["mouse": ["reverseScroll": true]], ())
         let edited: [String: Any] = ["mouse": ["reverseScroll": false]]
         _ = sync.fileLoaded(edited, editing: true)
         #expect(sync.reloadDeferred)

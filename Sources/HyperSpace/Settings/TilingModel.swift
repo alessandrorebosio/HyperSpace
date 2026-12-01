@@ -189,7 +189,6 @@ final class TilingModel: FileBackedModel {
         options.store = self
         workspaces.store = self
         rules.store = self
-        shortcuts.store = self
         // A capture that ends with nothing recorded: a scratchpad app with no shortcut yet goes
         // (an app without shortcuts is not saved), except the one whose shortcut is recorded
         // next: the same rule as the incomplete rows of the other pages.
@@ -335,6 +334,20 @@ final class TilingModel: FileBackedModel {
 }
 
 extension TilingModel: CaptureModel {}
+
+/// The model of one of the window pages that write through the shared `TilingModel`.
+protocol TilingPage: AnyObject {
+    /// The writer the four window pages share (none in tests).
+    var store: TilingModel? { get }
+}
+
+extension TilingPage {
+    /// Runs `change` as one edit of the file (a deferred reload first, then one write).
+    func edit(_ change: () -> Void) {
+        guard let store else { return change() }
+        store.edit(change)
+    }
+}
 
 /// The shortcuts used more than once on the window pages (as `TilingModel.comboKey`). Its own
 /// object: the pages with shortcut caps observe it, so a duplicate that comes or goes with a
