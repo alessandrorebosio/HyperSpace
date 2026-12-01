@@ -52,6 +52,9 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     var sync = FileSync<[[String: Any]]>(SyncedSlice { root in
         ConfigWriter.section("keyboard", of: root).filter { $0.key != "bindings" }
     })
+    /// Remaps of the file the page cannot show (a key or target missing, written by hand):
+    /// written back as they are, after the others, not dropped by the next change.
+    private var unshownRemaps: [[String: Any]] = []
     // Target capture: the most modifiers held at once, and the physical key when only one was pressed.
     private var peakModifiers: Modifiers = []
     private var modifierPresses = 0
@@ -281,7 +284,12 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     func load(_ config: [String: Any]) {
         let keyboard = ConfigWriter.section("keyboard", of: config)
-        let remaps = (keyboard["remap"] as? [[String: Any]] ?? []).map {
+        let entries = keyboard["remap"] as? [[String: Any]] ?? []
+        let shown = { (entry: [String: Any]) in
+            !((entry["from"] as? String) ?? "").isEmpty && !((entry["to"] as? String) ?? "").isEmpty
+        }
+        unshownRemaps = entries.filter { !shown($0) }
+        let remaps = entries.filter(shown).map {
             RawConfig.Remap(from: $0["from"] as? String ?? "", to: $0["to"] as? String ?? "", keyboard: $0["keyboard"] as? String)
         }
         // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
@@ -298,9 +306,9 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         assignIfChanged(remapper.connectedKeyboards(), to: &keyboards)
     }
 
-    /// The complete remaps as the file holds them.
+    /// The complete remaps as the file holds them, then those the page does not show.
     private var remapEntries: [[String: Any]] {
-        rules.filter(\.isComplete).map { rule in
+        rules.filter(\.isComplete).map { rule -> [String: Any] in
             var entry: [String: Any] = ["from": rule.from, "to": rule.to]
             if let text = rule.keyboardText {
                 entry["keyboard"] = text
@@ -308,7 +316,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
                 entry["keyboard"] = rule.keyboard
             }
             return entry
-        }
+        } + unshownRemaps
     }
 
     /// Writes the remaps once they differ from the ones loaded (the hyper key then becomes the

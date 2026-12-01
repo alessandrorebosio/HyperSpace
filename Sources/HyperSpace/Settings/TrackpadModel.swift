@@ -148,8 +148,10 @@ final class TrackpadModel: ObservableObject, FileBackedModel {
                     trackpad.write(edge.key, self.edge(edge).rawValue, since: loaded?.edges[edge]?.rawValue)
                 }
                 if current.corners != loaded?.corners {
-                    trackpad["corners"] = current.corners.isEmpty
-                        ? nil : Dictionary(uniqueKeysWithValues: current.corners.map { ($0.key.rawValue, $0.value) })
+                    // Corners the page does not know (a hand-edited file) stay as they are.
+                    var written = (trackpad["corners"] as? [String: Any] ?? [:]).filter { TrackpadCorner(rawValue: $0.key) == nil }
+                    for (corner, action) in current.corners { written[corner.rawValue] = action }
+                    trackpad["corners"] = written.isEmpty ? nil : written
                 }
             }
         }

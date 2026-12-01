@@ -176,8 +176,9 @@ final class WorkspacesModel: ObservableObject, TilingPage {
         }
         let spaceIDs = reusedIDs(for: spaces.map(\.name), from: workspaces.map { ($0.name, $0.id) })
         for index in spaces.indices { spaces[index].id = spaceIDs[index] }
+        let shownNames = Dictionary(workspaces.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         assignIfChanged(spaces, to: &workspaces)
-        syncNameDrafts()
+        syncNameDrafts(shownNames: shownNames)
 
         var assigned = TilingModel.assignments(from: tiling["assign"] as? [[String: Any]] ?? [], workspaces: workspaces)
         let ruleIDs = reusedIDs(for: assigned.map { [$0.app, $0.text] }, from: assignments.map { ([$0.app, $0.text], $0.id) })
@@ -186,12 +187,14 @@ final class WorkspacesModel: ObservableObject, TilingPage {
     }
 
     /// The name fields show the names loaded: one per workspace, the rows of removed
-    /// workspaces losing theirs.
-    private func syncNameDrafts() {
+    /// workspaces losing theirs. A field keeps what is typed in it (a name not valid, with its
+    /// warning) while the file still has the name it showed before (`shownNames`): a change
+    /// elsewhere in the file (tiling turned off in the menu bar) does not wipe it.
+    private func syncNameDrafts(shownNames: [UUID: String] = [:]) {
         var drafts: [UUID: NameDraft] = [:]
         for workspace in workspaces {
             if let draft = nameDrafts[workspace.id] {
-                assignIfChanged(workspace.name, to: &draft.text)
+                if shownNames[workspace.id] != workspace.name { assignIfChanged(workspace.name, to: &draft.text) }
                 drafts[workspace.id] = draft
             } else {
                 drafts[workspace.id] = NameDraft(text: workspace.name)

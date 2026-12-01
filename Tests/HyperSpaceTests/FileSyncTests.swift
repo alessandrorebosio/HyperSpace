@@ -207,15 +207,20 @@ import Testing
     }
 
     /// A save that finds the model's part of the file changed writes nothing and records
-    /// nothing: the file still counts as changed, and is shown at the next load.
+    /// nothing: the file still counts as changed, and is shown at the next load. The page
+    /// says its change was dropped, until the next save.
     @Test func aSaveOverAChangedFileLeavesItToBeLoaded() {
         var sync = FileSync<Bool>(SyncedSlice(sections: "mouse"))
         sync.didLoad(["mouse": ["reverseScroll": true]], true)
         sync.didFindFileChanged()
         #expect(sync.reloadDeferred)
         #expect(sync.loaded == true)
-        #expect(sync.status.problem == nil)
+        #expect(sync.status.error == SaveStatus.staleMessage)
         #expect(sync.fileLoaded(["mouse": ["reverseScroll": false]], editing: false) == .reload)
+        sync.status.fileWon()
+        #expect(sync.status.error == SaveStatus.staleMessage)
+        sync.didSave(false, error: nil)
+        #expect(sync.status.problem == nil)
     }
 
     /// A syntax error reported earlier goes once the file parses again; other errors stay.

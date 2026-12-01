@@ -89,6 +89,9 @@ final class SaveStatus: ObservableObject {
     /// The words for a file that is there but cannot be read (no permission, say).
     static let unreadableMessage = ConfigWriter.UnreadableError().localizedDescription
 
+    /// The words for a change not written because the file changed elsewhere meanwhile.
+    static let staleMessage = "The config file changed elsewhere meanwhile: the page shows it again, without your last change"
+
     /// The file is read and parses again: a syntax error or an unreadable file reported
     /// earlier no longer holds.
     func fileIsValid() {
@@ -98,7 +101,8 @@ final class SaveStatus: ObservableObject {
     /// The page shows the file again (it changed elsewhere after a save failed, and won): no
     /// change is waiting to be saved any more, whatever kept it from being written.
     func fileWon() {
-        if problem?.unsavedChange == true { problem = nil }
+        // Except the notice that the file won: it says what the page just did, until the next save.
+        if problem?.unsavedChange == true, error != Self.staleMessage { problem = nil }
     }
 }
 
@@ -185,9 +189,11 @@ struct FileSync<Snapshot> {
     }
 
     /// A save found the model's part of the file changed and wrote nothing: the file is shown
-    /// at the next load or edit, whichever comes first, and wins over what the page held.
+    /// at the next load or edit, whichever comes first, and wins over what the page held. The
+    /// page says so: the change it showed is gone.
     mutating func didFindFileChanged() {
         reloadDeferred = true
+        status.set(SaveStatus.staleMessage)
     }
 
     /// The outcome of a save of `snapshot`: written (`error` nil), or not.

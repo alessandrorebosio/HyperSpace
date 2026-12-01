@@ -52,6 +52,9 @@ final class MouseModel: ObservableObject, FileBackedModel {
     }
 
     var sync = FileSync<Snapshot>(SyncedSlice(sections: "mouse"))
+    /// Mappings of the file the page cannot show (no button or no action, written by hand):
+    /// written back as they are, after the others, not dropped by the next change.
+    private var unshownButtons: [[String: Any]] = []
 
     /// `config`: the file as `ConfigWriter.readIfValid()` returns it.
     init(eventTap: EventTap, config: [String: Any]) {
@@ -250,7 +253,10 @@ final class MouseModel: ObservableObject, FileBackedModel {
         let reverse = mouse["reverseScroll"] as? Bool ?? TapConfig.defaultReverseScroll
         assignIfChanged(reverse, to: &reverseScroll)
         // In the order of the file: when two rules share a button, the last one wins.
-        let loaded = (mouse["buttons"] as? [[String: Any]] ?? []).map {
+        let entries = mouse["buttons"] as? [[String: Any]] ?? []
+        let shown = { (entry: [String: Any]) in entry["button"] is Int && !((entry["action"] as? String) ?? "").isEmpty }
+        unshownButtons = entries.filter { !shown($0) }
+        let loaded = entries.filter(shown).map {
             let text = $0["modifiers"] as? String ?? ""
             let modifiers = try? Modifiers.parse(text)
             return Rule(button: $0["button"] as? Int, modifiers: modifiers ?? [],
@@ -262,7 +268,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
     }
 
     private var snapshot: Snapshot {
-        Snapshot(reverseScroll: reverseScroll, buttons: rules.filter(\.isComplete).map { rule in
+        Snapshot(reverseScroll: reverseScroll, buttons: rules.filter(\.isComplete).map { rule -> [String: Any] in
             var entry: [String: Any] = ["button": rule.button ?? 0, "action": rule.action]
             if let invalid = rule.invalidModifiers {
                 entry["modifiers"] = invalid
@@ -270,7 +276,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
                 entry["modifiers"] = rule.modifiers.configText
             }
             return entry
-        })
+        } + unshownButtons)
     }
 
     /// Writes what changed since the load: the scroll setting (left out until changed, like
