@@ -9,11 +9,11 @@ enum MainMenu {
         let app = NSMenu(title: "HyperSpace")
         app.addItem(withTitle: "About HyperSpace", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Settings…", action: settings, keyEquivalent: ",").target = target
+        app.addItem(withTitle: Wording.settings, action: settings, keyEquivalent: ",").target = target
         app.addItem(.separator())
         app.addItem(withTitle: "Hide HyperSpace", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit HyperSpace", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: Wording.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         add(app, to: main)
 
         let edit = NSMenu(title: "Edit")

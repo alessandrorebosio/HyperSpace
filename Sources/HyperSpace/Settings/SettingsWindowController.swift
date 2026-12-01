@@ -239,10 +239,7 @@ private struct SidebarStatus: View {
     var body: some View {
         let state = general.health
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 30, height: 30)
+            AppIconImage(size: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text("HyperSpace").font(.callout.weight(.semibold))
                 StatusPill(text: state.text, color: state.color, compact: true)

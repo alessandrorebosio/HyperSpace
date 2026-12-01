@@ -75,7 +75,7 @@ struct GeneralView: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Quit HyperSpace", role: .destructive) { model.quit() }
+                    Button(Wording.quit, role: .destructive) { model.quit() }
                     Spacer()
                 }
             }
@@ -90,16 +90,9 @@ private struct AppCard: View {
     @ObservedObject var model: GeneralModel
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 56, height: 56)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("HyperSpace").font(.title3.weight(.semibold))
-                Text("Version \(AppInfo.version)").font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: Metrics.rowGap)
+        HeroRow(title: "HyperSpace", subtitle: "Version \(AppInfo.version)") {
+            AppIconImage(size: 56)
+        } accessory: {
             StatusPill(text: model.health.text, color: model.health.color)
         }
         .padding(.vertical, 4)

@@ -224,7 +224,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // Lock and Unlock share one place, so the mouse finds Unlock where it clicked Lock.
         let locked = keyboardLocked
         let left = locked ? host.keyboardUnlocksAt().map { " (\(KeyboardLock.remaining(until: $0)))" } ?? "" : ""
-        let lock = Self.item(locked ? "Unlock Keyboard" + left : "Lock Keyboard", symbol: locked ? "lock.open" : "lock") { [weak self] in
+        let lock = Self.item(locked ? Wording.unlockKeyboard + left : Wording.lockKeyboard, symbol: locked ? "lock.open" : "lock") { [weak self] in
             // As it is when clicked: the lock may have lifted by itself while the menu was open.
             guard let self else { return }
             host.setKeyboardLocked(!keyboardLocked)
@@ -237,7 +237,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(lock)
         menu.addItem(.separator())
 
-        let settings = Self.item("Settings…", symbol: "gearshape") { [host] in host.openSettings() }
+        let settings = Self.item(Wording.settings, symbol: "gearshape") { [host] in host.openSettings() }
         settings.keyEquivalent = ","
         menu.addItem(settings)
         let debug = Self.item("Copy Debug Info", symbol: "doc.on.doc") { [host] in
@@ -247,7 +247,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         debug.toolTip = "Displays, workspaces and windows, to paste when something goes wrong"
         menu.addItem(debug)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit HyperSpace", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: Wording.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.attributedTitle = Self.title(quit.title, symbol: "power")
         menu.addItem(quit)
     }

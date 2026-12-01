@@ -54,7 +54,7 @@ struct WorkspacesView: View {
                 }
                 ForEach(model.assignments) { rule in
                     AppRuleRow(app: rule.app, remove: { model.removeAssignment(rule.id) }) {
-                        Picker("Workspace", selection: Binding(get: { rule.workspace }, set: { if let id = $0 { model.setAssignment(rule.id, workspace: id) } })) {
+                        Picker("Workspace of \(AppLauncher.name(rule.app))", selection: Binding(get: { rule.workspace }, set: { if let id = $0 { model.setAssignment(rule.id, workspace: id) } })) {
                             ForEach(model.workspaces) { workspace in
                                 Text(workspace.name).tag(Optional(workspace.id))
                             }

@@ -190,6 +190,13 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
         #expect(options.filter(\.startsGroup).map(\.value) == ["Built-in Retina Display"])
     }
 
+    @Test func twinMonitorsAreToldApartByPlace() {
+        let twins = [makeScreen(1, name: "Built-in Retina Display"), makeScreen(2, x: 1000, name: "DELL U2720Q"),
+                     makeScreen(3, x: 2000, name: "DELL U2720Q")]
+        let labels = TilingModel.displayOptions(pin: "", screens: twins).map(\.label).suffix(3)
+        #expect(Array(labels) == ["Built-in Retina Display", "DELL U2720Q (2)", "DELL U2720Q (3)"])
+    }
+
     @Test func onePositionPerDisplayBeyondThree() {
         let four = (1...4).map { makeScreen(CGDirectDisplayID($0), x: CGFloat($0) * 1000, name: "D\($0)") }
         #expect(TilingModel.displayOptions(pin: "", screens: four).map(\.value).prefix(5) == ["", "main", "2", "3", "4"])

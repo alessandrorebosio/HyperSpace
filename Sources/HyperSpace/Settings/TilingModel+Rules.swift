@@ -14,7 +14,9 @@ extension TilingModel {
             options.append(DisplayOption(value: String(number), label: positionLabel(number)))
         }
         for (index, screen) in screens.enumerated() {
-            let name = screen.name.isEmpty ? "Display \(index + 1)" : screen.name
+            var name = screen.name.isEmpty ? "Display \(index + 1)" : screen.name
+            // Two monitors of the same model: told apart by their place (main first, then left to right).
+            if !screen.name.isEmpty, screens.filter({ $0.name == screen.name }).count > 1 { name += " (\(index + 1))" }
             options.append(DisplayOption(value: screen.pinValue(among: screens), label: name, startsGroup: index == 0))
         }
         let pin = pin.trimmingCharacters(in: .whitespaces)
