@@ -184,6 +184,12 @@ import Testing
 @Suite struct DisplayMonitorRuleTests {
     let now = Date()
 
+    @Test func pollsOnlyWithTwoOrMoreDisplays() {
+        #expect(!DisplayMonitor.needsPolling(displays: 0))
+        #expect(!DisplayMonitor.needsPolling(displays: 1))
+        #expect(DisplayMonitor.needsPolling(displays: 2))
+    }
+
     @Test func darkForTheGraceIsLeftOut() {
         let displays: [CGDirectDisplayID] = [1, 2]
         let soon = DisplayMonitor.absentDisplays(previous: [], displays: displays, darkSince: [2: now - 10], now: now)

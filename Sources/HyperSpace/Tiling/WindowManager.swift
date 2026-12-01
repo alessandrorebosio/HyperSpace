@@ -22,7 +22,8 @@ struct DragSession {
 /// Event-driven tiling window manager with virtual workspaces.
 ///
 /// - Window lifecycle comes from AX observers and NSWorkspace notifications; the only poll
-///   is `DisplayMonitor`'s, every few seconds, for displays asleep or on another input.
+///   is `DisplayMonitor`'s, every few seconds with two or more displays, for displays asleep or
+///   on another input.
 /// - Which windows are visible (current Space, not minimized, app not hidden) and where
 ///   they are is read from one `CGWindowListCopyWindowInfo` call per retile, which needs
 ///   no Screen Recording permission as long as window titles are not requested.
@@ -348,7 +349,10 @@ final class WindowManager {
         observe(NSWorkspace.activeSpaceDidChangeNotification) { [weak self] _ in self?.rescan() }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.displaysChanged() }
+        ) { [weak self] _ in
+            self?.displayMonitor.displaysChanged()
+            self?.displaysChanged()
+        }
         displayMonitor.onChange = { [weak self] in self?.displaysChanged() }
         displayMonitor.start()
 

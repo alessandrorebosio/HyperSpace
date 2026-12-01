@@ -5,8 +5,9 @@ import Foundation
 /// to another input, which macOS keeps listing. After `grace` of that, the display counts as
 /// unplugged (`ScreenInfo.current(leavingOut:)` leaves it out): its workspaces move to the
 /// displays that are left, and come back as soon as it wakes. Polls every few seconds while
-/// tiling runs; with a single display a poll is one cheap call and changes nothing. It never
-/// takes away every display (the whole Mac asleep is not a display gone).
+/// tiling runs and two or more displays are connected; with a single one nothing could be
+/// left out, so it does not poll at all until `displaysChanged` sees another. It never takes
+/// away every display (the whole Mac asleep is not a display gone).
 final class DisplayMonitor {
     /// Displays left out of the layout. Main thread only.
     private(set) var absent: Set<CGDirectDisplayID> = []
@@ -17,26 +18,49 @@ final class DisplayMonitor {
     /// Called when a display is left out or comes back.
     var onChange: (() -> Void)?
 
+    private var running = false
     private var timer: Timer?
     /// Since when each display has shown nothing.
     private var darkSince: [CGDirectDisplayID: Date] = [:]
 
     func start() {
-        guard timer == nil else { return }
-        let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in self?.poll() }
-        timer.tolerance = 1
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
+        running = true
+        displaysChanged()
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
-        darkSince.removeAll()
+        running = false
+        stopPolling()
         if !absent.isEmpty {
             absent.removeAll()
             onChange?()
         }
+    }
+
+    /// A display was connected or disconnected (the screen parameters changed): polls only
+    /// while there is more than one. The caller rereads the displays itself, so `onChange`
+    /// is not called here.
+    func displaysChanged() {
+        guard running else { return }
+        if Self.needsPolling(displays: Self.onlineDisplays().count) {
+            guard timer == nil else { return }
+            let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in self?.poll() }
+            timer.tolerance = 1
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else {
+            stopPolling()
+            absent.removeAll()
+        }
+    }
+
+    /// With one display (or one plus its mirrors) there is nothing another could take over.
+    static func needsPolling(displays: Int) -> Bool { displays >= 2 }
+
+    private func stopPolling() {
+        timer?.invalidate()
+        timer = nil
+        darkSince.removeAll()
     }
 
     private func poll(now: Date = Date()) {
