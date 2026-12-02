@@ -383,13 +383,5 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         models = nil
         AppLauncher.forgetAppInfo()
         NSApp.setActivationPolicy(.accessory)
-        // The window's views and models are gone a moment later (the close animation): the
-        // memory they freed goes back to macOS instead of staying with the app until it quits.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.memoryReliefDelay) {
-            _ = malloc_zone_pressure_relief(nil, 0)
-        }
     }
-
-    /// After the close animation, when the window's views are released.
-    private static let memoryReliefDelay: TimeInterval = 2
 }
