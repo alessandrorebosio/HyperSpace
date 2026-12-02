@@ -58,11 +58,14 @@ extension WindowManager {
         let epoch = focusState.focusEpoch[pid, default: 0]
         discovery.pending += 1
         axQueues.read(pid, {
-            let main = AX.mainWindowID(of: app)
             let focused = AX.focusedWindowID(of: app)
             let unknown = AX.elements(app, kAXWindowsAttribute).filter { element in
                 AX.windowID(element).map { !known.contains($0) } ?? true
             }
+            // The main window tells a dialog's parent: asked only when there is a window to
+            // describe (most looks find none, and a busy app is slow to answer each question).
+            guard !unknown.isEmpty else { return ([], focused) }
+            let main = AX.mainWindowID(of: app)
             return (unknown.map { AX.probe($0, pid: pid, main: .some(main)) }, focused)
         }, then: { [weak self] (probes: [AX.WindowProbe], focused: CGWindowID?) in
             guard let self, generation == discovery.run else { return }
