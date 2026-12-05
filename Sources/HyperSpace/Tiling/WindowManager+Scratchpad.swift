@@ -47,7 +47,7 @@ extension WindowManager {
             guard running else { return }
             guard let name else {
                 // A dialog goes with its window, as with move-to-workspace.
-                if let focused = focused() { toggleScratchpadTiling(focused.parent.flatMap { windows[$0] } ?? focused) }
+                if let focused = focused() { toggleScratchpadTiling(owner(of: focused)) }
                 return
             }
             guard let (_, mine) = appWindows(of: name) else { return }
@@ -182,7 +182,7 @@ extension WindowManager {
             log.debug("hide scratchpad window \(window.id) (\(window.appLabel, privacy: .public))")
         }
         // Its dialogs go with it.
-        for dialog in pad.flatMap(dialogWindows) where dialog.hiddenFrame == nil {
+        for dialog in dialogWindows(of: pad) where dialog.hiddenFrame == nil {
             guard let shown = bounds[dialog.id] else { continue }
             hide(dialog, from: shown, screens: screens)
         }

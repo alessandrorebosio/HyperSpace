@@ -328,11 +328,7 @@ extension WindowManager {
             focusState.activeDisplay = id
             if focusState.lastFocused[window.workspace] != window.id {
                 focusState.lastFocused[window.workspace] = window.id
-                // An accordion brings the focused window to the front, in the middle.
-                if !window.isFloating, inAccordion(window, layout: state(for: id).layout) {
-                    columns[window.workspace]?.setFront(window.id)
-                    scheduleRetile()
-                }
+                if bringToAccordionFront(window, on: id) { scheduleRetile() }
             }
         }
         if window.id != focusState.movedAway { focusState.movedAway = nil }

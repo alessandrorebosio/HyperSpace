@@ -40,8 +40,13 @@ extension WindowManager {
 
     /// No window that way: the focus goes to the display there, empty or not.
     private func focusDisplay(_ direction: Direction) {
+        focusDisplay { screens, current in screens.neighbor(of: current, direction) }
+    }
+
+    /// Focuses what the display `pick` chooses (among the displays, from the focused one's id) shows.
+    private func focusDisplay(_ pick: ([ScreenInfo], CGDirectDisplayID) -> ScreenInfo?) {
         let screens = currentScreens()
-        guard screens.count > 1, let current = focusedScreen(), let next = screens.neighbor(of: current.id, direction) else { return }
+        guard screens.count > 1, let current = focusedScreen(), let next = pick(screens, current.id) else { return }
         focusShownWorkspace(on: next)
     }
 
@@ -78,6 +83,14 @@ extension WindowManager {
         }
     }
 
+    /// An accordion brings its focused window to the front, in the middle: `window`, on
+    /// `display` (the one showing its workspace). True when it is in one (a retile shows it).
+    func bringToAccordionFront(_ window: ManagedWindow, on display: CGDirectDisplayID) -> Bool {
+        guard takesTile(window), inAccordion(window, layout: state(forDisplay: display).layout) else { return false }
+        columns[window.workspace]?.setFront(window.id)
+        return true
+    }
+
     /// Stacks the focused window's workspace as an accordion, or unstacks it. In columns the
     /// windows become one accordion column: move a window left or right (`swap`) to take it
     /// out into a column of its own, up or down to reorder the stack. In tall, wide and monocle
@@ -108,7 +121,7 @@ extension WindowManager {
 
     /// The layout of the display showing a workspace.
     func layout(of workspace: Int) -> LayoutKind {
-        state(for: display(showing: workspace)).layout
+        state(forDisplay: display(showing: workspace)).layout
     }
 
     func swap(_ direction: Direction) {
@@ -136,12 +149,11 @@ extension WindowManager {
                 return
             }
             let candidates = visible(bounds, tiledOnly: true).filter { $0.0.id != current.id }
-            guard let target = Layout.neighbor(of: origin, direction, among: candidates), let targetFrame = bounds[target.id] else { return }
+            guard let target = Layout.neighbor(of: origin, direction, among: candidates) else { return }
+            // Their order, column and workspace traded: the retile takes each to the other's
+            // tile, across displays too.
             exchange(current, target)
-            // Exchanging frames also carries the windows across displays.
-            setFrame(current, targetFrame, from: origin)
-            setFrame(target, origin, from: targetFrame)
-            scheduleRetile()
+            retile()
         }
     }
 
@@ -151,7 +163,7 @@ extension WindowManager {
             guard running, let current = focused(), isTiled(current, bounds: bounds),
                   let master = tiledWindows(in: current.workspace, bounds: bounds).first, master !== current else { return }
             swapOrder(current.id, master.id)
-            scheduleRetile()
+            retile()
         }
     }
 
@@ -206,7 +218,7 @@ extension WindowManager {
             let tiled = tiledWindows(in: window.workspace, bounds: bounds)
             guard let position = tiled.firstIndex(where: { $0 === window }), tiled.count > 1 else { return }
             let area = area(of: screen)
-            var state = state(for: screen.id)
+            var state = state(for: screen)
             // Stacked as an accordion over its layout: nothing to resize, as in an accordion.
             if state.layout != .columns, accordionWorkspaces.contains(window.workspace) { return }
 
@@ -217,7 +229,7 @@ extension WindowManager {
                     // Across the master/stack split: the master grows, a stack window grows by shrinking it.
                     let change = Self.ratioShare(of: delta, in: area, layout: state.layout, gap: config.gap)
                     state.adjustRatio(by: position == 0 ? change : -change)
-                    setState(state, for: screen.id)
+                    setState(state, for: screen)
                 } else {
                     // Along the stack; the master always spans the whole length.
                     guard position > 0, tiled.count > 2 else { return }
@@ -278,7 +290,7 @@ extension WindowManager {
             window.isFloating.toggle()
             window.userOverride = true
             if window.isFloating { focus(window) }
-            scheduleRetile()
+            retile()
         }
     }
 
@@ -331,9 +343,8 @@ extension WindowManager {
     /// Focuses the workspace shown on the next display.
     func focusNextDisplay() {
         scoped {
-            let screens = currentScreens()
-            guard running, screens.count > 1, let current = focusedScreen(), let next = screens.next(after: current.id) else { return }
-            focusShownWorkspace(on: next)
+            guard running else { return }
+            focusDisplay { screens, current in screens.next(after: current) }
         }
     }
 }

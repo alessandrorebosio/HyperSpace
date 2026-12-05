@@ -56,8 +56,8 @@ extension WindowManager {
         let count = workspaceCount
         // The empty display the focus was held on is gone: nothing is held any more.
         if let held = focusState.heldDisplay, !ids.contains(held) { releaseHeldFocus() }
-        // Looked up while connected: a display gone may have no UUID to ask for any more.
-        for screen in screens { _ = screen.uuid }
+        // A display gone may have no UUID to ask for any more: `ScreenInfo.uuid(of:)` answers
+        // with the one it read when the display was listed (every `ScreenInfo` reads it).
         for (display, workspace) in displayed where !ids.contains(display) {
             departed[ScreenInfo.uuid(of: display)] = workspace
         }
@@ -147,21 +147,28 @@ extension WindowManager {
         workspaces.mapValues { $0 < count ? $0 : 0 }
     }
 
-    func state(for screen: CGDirectDisplayID?) -> ScreenState {
-        screen.flatMap { screenStates[ScreenInfo.uuid(of: $0)] } ?? ScreenState(layout: config.layout, ratio: config.masterRatio)
+    /// The layout and ratio of a display, by its UUID (they survive unplugging it); the
+    /// config's until changed there.
+    func state(for screen: ScreenInfo?) -> ScreenState {
+        screen.flatMap { screenStates[$0.uuid] } ?? ScreenState(layout: config.layout, ratio: config.masterRatio)
     }
 
-    func setState(_ state: ScreenState, for screen: CGDirectDisplayID) {
-        screenStates[ScreenInfo.uuid(of: screen)] = state
+    /// `state(for:)` of a display known by its id (one showing a workspace).
+    func state(forDisplay id: CGDirectDisplayID?) -> ScreenState {
+        state(for: id.flatMap { currentScreens().first(id: $0) })
+    }
+
+    func setState(_ state: ScreenState, for screen: ScreenInfo) {
+        screenStates[screen.uuid] = state
     }
 
     func updateActiveScreen(_ change: (inout ScreenState) -> Void) {
         scoped {
-            guard running, let id = focusedScreen()?.id else { return }
-            var state = state(for: id)
+            guard running, let screen = focusedScreen() else { return }
+            var state = state(for: screen)
             change(&state)
-            setState(state, for: id)
-            scheduleRetile()
+            setState(state, for: screen)
+            retile()
         }
     }
 }

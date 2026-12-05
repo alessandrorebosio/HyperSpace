@@ -551,10 +551,27 @@ final class WindowManager {
         DispatchQueue.main.asyncAfter(delays: delays) { [weak self] in self?.scheduleRetile() }
     }
 
+    // When to retile:
+    // - Events (AX and NSWorkspace notifications, timers, a focus followed) call
+    //   `scheduleRetile`: bursts become one retile, a moment later.
+    // - A command the user just gave (a shortcut, the retile action) calls `retile`: the
+    //   windows move at once, and the focus it moves next lands on the new frames.
+    // - A second pass within the same command is scheduled: the command's scope keeps the
+    //   window frames it read before the first one.
+    // Both wait while the running apps are adopted at start: the adoption retiles once at
+    // its end, with every window found and the saved layout applied. `layOut` itself is only
+    // called through them.
+
     /// Coalesces bursts of events (an app opening five windows) into one retile.
     func scheduleRetile() {
         guard running, !discovery.adopting else { return }
-        retileCoalescer.schedule { [weak self] in self?.retile() }
+        retileCoalescer.schedule { [weak self] in self?.layOut() }
+    }
+
+    /// Retiles at once, for a command the user just gave (see above).
+    func retile() {
+        guard !discovery.adopting else { return }
+        layOut()
     }
 
     /// Retiles once no mouse button is held (the user may still be dragging the window).
@@ -568,7 +585,8 @@ final class WindowManager {
         }
     }
 
-    func retile() {
+    /// Places every window: see `scheduleRetile` and `retile` for when.
+    private func layOut() {
         guard running, config.enabled, dragState.session == nil, !dragState.starting else { return }
         scoped {
             syncDisplays()
@@ -619,7 +637,7 @@ final class WindowManager {
                 guard let workspace = displayed[screen.id] else { continue }
                 let members = membersByWorkspace[workspace] ?? []
                 let tiled = members.filter { isTiled($0, bounds: bounds, displays: displays) }
-                let state = state(for: screen.id)
+                let state = state(for: screen)
                 if state.layout == .columns {
                     // Every member keeps its place, on screen or not (minimized, its app hidden,
                     // full screen, another Space): it comes back where it was.
@@ -673,7 +691,19 @@ final class WindowManager {
 
     /// The dialogs of a window: they share its workspace and come and go with it.
     func dialogWindows(of window: ManagedWindow) -> [ManagedWindow] {
-        windows.values.filter { $0.parent == window.id }
+        dialogWindows(of: [window])
+    }
+
+    /// The dialogs of several windows, in one look at the windows.
+    func dialogWindows(of owners: [ManagedWindow]) -> [ManagedWindow] {
+        let ids = Set(owners.map(\.id))
+        return windows.values.filter { $0.parent.map(ids.contains) ?? false }
+    }
+
+    /// The window a command on `window` acts on: for a dialog, the window it belongs to (it
+    /// moves with it, to a workspace or the scratchpad); else the window itself.
+    func owner(of window: ManagedWindow) -> ManagedWindow {
+        window.parent.flatMap { windows[$0] } ?? window
     }
 
     /// Puts a window in a workspace, with its dialogs (they share its workspace); returns them all.
@@ -716,7 +746,8 @@ final class WindowManager {
                 AX.setPosition(element, frame.origin)
                 AX.setSize(element, frame.size)
             }
-            if failure != .success {
+            // A window closed while the move waited for its turn: nothing failed.
+            if failure != .success, failure != .invalidUIElement {
                 axState?.enhancedUI = nil
                 DispatchQueue.main.async { self?.note("moving a window of \(name) failed: AX error \(failure.rawValue)") }
             }

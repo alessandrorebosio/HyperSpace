@@ -49,11 +49,10 @@ extension WindowManager {
         scoped {
             guard running, (0..<workspaceCount).contains(index), let focusedWindow = focused() else { return }
             // A dialog shares its window's workspace: its window moves, and the dialog with it.
-            let parent = scratchpadOwner(of: focusedWindow) == nil ? focusedWindow.parent.flatMap { windows[$0] } : nil
-            let window = parent ?? focusedWindow
+            let window = owner(of: focusedWindow)
             // A scratchpad window (or its dialog) is in no workspace: move-to-scratchpad takes it
             // into the tiling first.
-            guard !window.scratchpad, scratchpadOwner(of: window) == nil else { return }
+            guard !window.scratchpad else { return }
             guard window.workspace != index else { return }
             let source = window.workspace
             ignoreFocusChanges()
@@ -69,10 +68,8 @@ extension WindowManager {
                 guard isMember(focusedWindow, of: index) else { return }
                 focusState.lastFocused[index] = focusedWindow.id
                 focusState.activeDisplay = shownOn
-                if takesTile(focusedWindow), inAccordion(focusedWindow, layout: state(for: shownOn).layout) {
-                    columns[index]?.setFront(focusedWindow.id)
-                    scheduleRetile()
-                }
+                // (Placed in its accordion by the retile above: shown in front by the next.)
+                if bringToAccordionFront(focusedWindow, on: shownOn) { scheduleRetile() }
                 return
             }
             // It went out of sight: focus what is left, and if nothing is, keep its workspace hidden.
@@ -86,7 +83,7 @@ extension WindowManager {
     func notifyWorkspace(focused target: FocusTarget = .current) {
         scoped {
             var notice: WorkspaceBar?
-            if running, config.enabled, config.workspaces.count > 1 {
+            if running, config.enabled, workspaceCount > 1 {
                 // In display order (`currentScreens`): the main one first, then the others left to
                 // right, as workspaces 1, 2, 3… are placed on them.
                 let screens = currentScreens()
@@ -107,7 +104,7 @@ extension WindowManager {
     /// which workspace each display shows is kept current by the display changes themselves.
     func summaries() -> [WorkspaceSummary] {
         scopedValue {
-            guard running, config.enabled, config.workspaces.count > 1 else { return [] }
+            guard running, config.enabled, workspaceCount > 1 else { return [] }
             let screens = currentScreens()
             var owners: [pid_t: NSRunningApplication] = [:]
             // In tiling order within each workspace; the scratchpad and its dialogs are in none.
