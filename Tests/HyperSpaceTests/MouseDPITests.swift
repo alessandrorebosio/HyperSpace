@@ -26,10 +26,53 @@ import Testing
     }
 
     @Test func connectionNotices() {
-        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x01, 0x48, 0x40]) ?? (0, false) == (2, true))
-        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x41, 0x48, 0x40]) ?? (0, true) == (2, false))
+        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x01, 0x48, 0x40])
+                == HIDPP.Connection(index: 2, linked: true, wirelessPID: 0x4048))
+        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x41, 0x48, 0x40])
+                == HIDPP.Connection(index: 2, linked: false, wirelessPID: 0x4048))
+        // Too short for the product id: still a notice.
+        #expect(HIDPP.connection(in: [0x10, 3, 0x41, 0x10, 0x01]) == HIDPP.Connection(index: 3, linked: true, wirelessPID: nil))
         #expect(HIDPP.connection(in: [0x11, 2, 0x41, 0x10, 0x01]) == nil)
         #expect(HIDPP.connection(in: [0x10, 0xFF, 0x41, 0x10, 0x01]) == nil)
+    }
+
+    @Test func unpairedNotices() {
+        #expect(HIDPP.unpaired(in: [0x10, 4, 0x40, 0x02, 0, 0, 0]) == 4)
+        // Another address, a long report, or the receiver itself: not an unpairing.
+        #expect(HIDPP.unpaired(in: [0x10, 4, 0x40, 0x01, 0, 0, 0]) == nil)
+        #expect(HIDPP.unpaired(in: [0x11, 4, 0x40, 0x02, 0, 0, 0]) == nil)
+        #expect(HIDPP.unpaired(in: [0x10, 0xFF, 0x40, 0x02, 0, 0, 0]) == nil)
+    }
+
+    /// The DPI button moves to the next preset once per press: only when it goes down, and only
+    /// while it is diverted to us.
+    @Test func theDPIButtonPressIsAnEdge() {
+        let down = [HIDPP.dpiSwitchControl]
+        #expect(MouseDPI.dpiButtonEvent(held: false, controls: down).map { [$0.down, $0.pressed] } == [true, true])
+        // Held from before (a second event while down, another button joining): no new press.
+        #expect(MouseDPI.dpiButtonEvent(held: true, controls: down + [0x52]).map { [$0.down, $0.pressed] } == [true, false])
+        #expect(MouseDPI.dpiButtonEvent(held: true, controls: []).map { [$0.down, $0.pressed] } == [false, false])
+        #expect(MouseDPI.dpiButtonEvent(held: false, controls: [0x52]).map { [$0.down, $0.pressed] } == [false, false])
+        // Not diverted (no state kept for it), or not a diverted-buttons event.
+        #expect(MouseDPI.dpiButtonEvent(held: nil, controls: down) == nil)
+        #expect(MouseDPI.dpiButtonEvent(held: false, controls: nil) == nil)
+    }
+
+    @Test func theActivePresetStaysWithinThePresets() {
+        #expect(MouseDPI.activePreset(saved: 1, count: 3) == 1)
+        #expect(MouseDPI.activePreset(saved: 4, count: 3) == 2)
+        #expect(MouseDPI.activePreset(saved: -1, count: 3) == 0)
+        #expect(MouseDPI.activePreset(saved: 2, count: 0) == 0)
+    }
+
+    @Test func mouseNames() {
+        let product = "USB Receiver"
+        #expect(MouseDPI.displayName(Array("MX Master 3S".utf8), product: product) == "MX Master 3S")
+        #expect(MouseDPI.displayName(Array("LIFT VERTICAL ERGONOMIC MOUSE".utf8), product: product) == "Lift Vertical Ergonomic Mouse")
+        // Padding and NULs around it go; nothing left is the HID product name.
+        #expect(MouseDPI.displayName(Array(" M720 ".utf8) + [0, 0], product: product) == "M720")
+        #expect(MouseDPI.displayName([0, 0], product: product) == product)
+        #expect(MouseDPI.displayName([], product: product) == product)
     }
 
     @Test func theDPIButton() {

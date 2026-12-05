@@ -51,7 +51,8 @@ enum HIDPP {
         return stride(from: 4, to: 12, by: 2).compactMap { uint16(report, at: $0) }.filter { $0 != 0 }
     }
 
-    /// Error codes worth telling apart.
+    /// Error codes `MouseDPI` tells apart: an empty index is left alone, a mouse asleep is
+    /// waited for (its connection notice) rather than reported as a failure.
     enum ErrorCode {
         /// HID++ 1.0, from a receiver: the device is paired but not connected (asleep, off).
         static let notConnected: UInt8 = 0x04
@@ -85,11 +86,30 @@ enum HIDPP {
         return nil
     }
 
-    /// A receiver's notice that device `index` connected (`linked`) or went away: a short
-    /// report with sub id 0x41, bit 6 of its flags set while the link is down.
-    static func connection(in report: [UInt8]) -> (index: UInt8, linked: Bool)? {
+    /// A receiver's notice about the device at one of its indexes.
+    struct Connection: Equatable {
+        let index: UInt8
+        /// Connected (woke up, switched on); false when the link went down.
+        let linked: Bool
+        /// The device's wireless product id: another one at the same index is another device.
+        let wirelessPID: Int?
+    }
+
+    /// A receiver's notice that device `index` connected or went away: a short report with
+    /// sub id 0x41, bit 6 of its flags set while the link is down, then the wireless product
+    /// id (little-endian).
+    static func connection(in report: [UInt8]) -> Connection? {
         guard report.count >= 5, report[0] == shortReportID, report[2] == 0x41, receiverIndexes.contains(report[1]) else { return nil }
-        return (report[1], report[4] & 0x40 == 0)
+        let pid = report.count >= 7 ? Int(report[6]) << 8 | Int(report[5]) : nil
+        return Connection(index: report[1], linked: report[4] & 0x40 == 0, wirelessPID: pid)
+    }
+
+    /// A receiver's notice that the device at an index was unpaired (sub id 0x40, address
+    /// 0x02): that index.
+    static func unpaired(in report: [UInt8]) -> UInt8? {
+        guard report.count >= 4, report[0] == shortReportID, report[2] == 0x40, report[3] == 0x02,
+              receiverIndexes.contains(report[1]) else { return nil }
+        return report[1]
     }
 
     static func uint16(_ value: Int) -> [UInt8] {
@@ -138,10 +158,6 @@ struct DPIRange: Equatable {
             }
         }
         guard !parts.isEmpty else { return nil }
-        self.parts = parts
-    }
-
-    init(parts: [Part]) {
         self.parts = parts
     }
 
