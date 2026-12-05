@@ -34,6 +34,15 @@ final class ConfigStore {
     /// One of the events coalesced replaced the file: watch the new one.
     private var rewatchPending = false
 
+    /// A store released (the tests make one per file) stops watching: its sources' cancel
+    /// handlers close their file descriptors, and no look for a missing file is left pending.
+    deinit {
+        source?.cancel()
+        linkSource?.cancel()
+        retry?.cancel()
+        reloadDebouncer.cancel()
+    }
+
     func start() {
         writeDefaultIfMissing()
         reload()
@@ -67,7 +76,7 @@ final class ConfigStore {
     private func writeDefaultIfMissing() {
         let fm = FileManager.default
         // A link whose file is missing gets the file, where it points: the link stays a link.
-        let target = fileURL.linkTarget
+        let target = ConfigLocation.writeTarget(for: fileURL)
         guard !fm.fileExists(atPath: target.path) else { return }
         do {
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)

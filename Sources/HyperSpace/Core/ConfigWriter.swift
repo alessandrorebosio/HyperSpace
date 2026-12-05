@@ -75,9 +75,7 @@ enum ConfigWriter {
     /// read is not the one the caller knows (its change was made for another).
     static func update(_ url: URL = ConfigStore.url, ifCurrent isCurrent: (([String: Any]) -> Bool)? = nil,
                        _ change: (inout [String: Any]) -> Void) throws {
-        // A linked config (dotfiles) is edited where it lives: an atomic write to the link
-        // itself would replace it with a regular file.
-        let url = url.resolvingSymlinksInPath().linkTarget
+        let url = ConfigLocation.writeTarget(for: url)
         // Read once: parsed to edit, and compared with what would be written.
         let (current, parsed) = parseFile(url)
         guard var root = parsed else {

@@ -48,6 +48,14 @@ enum ConfigLocation {
                        })
     }
 
+    /// The file to write for the config at `url`: a linked config (dotfiles) is written where
+    /// it lives, even when that file is not there yet, since an atomic write to the link itself
+    /// would replace it with a regular file. Linked folders on the way are followed too. The
+    /// one answer for the writer (`ConfigWriter.update`) and the default config (`ConfigStore`).
+    static func writeTarget(for url: URL) -> URL {
+        url.resolvingSymlinksInPath().linkTarget
+    }
+
     /// Remembers `url` as this user's config file (written with `~` when it is in the home folder).
     static func choose(_ url: URL) {
         UserDefaults.standard.set(url.standardizedFileURL.abbreviatedPath, forKey: defaultsKey)
