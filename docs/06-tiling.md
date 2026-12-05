@@ -1,7 +1,7 @@
 # 6. Tiling
 
 Tiling is implemented by `Tiling/WindowManager.swift` (and its `WindowManager+*.swift` extensions), `Layout.swift` and `ColumnLayout.swift`. Enable it with `tiling.enabled` (default `true`) or the *Tiling* switch.
-When it is off, HyperSpace stops observing apps, brings every parked window back (without waiting for slow apps; only quitting waits, up to 1.5 s) and discards its window state, columns and per-display layouts included: turned on again, it starts from the saved state like a launch.
+When it is off, HyperSpace first saves its state (as on quit), stops observing apps, brings every parked window back (without waiting for slow apps; only quitting waits, up to 1.5 s) and discards its window state, columns and per-display layouts included: turned on again, it starts from the saved state like a launch.
 
 ## What gets tiled
 
@@ -58,7 +58,8 @@ In `accordion` and in `monocle` (whose windows cover each other just the same), 
   preferring windows that overlap on the perpendicular axis (others are penalised).
 - **`swap <dir>`**: in `columns` as above; in the other layouts it finds the neighbour among *tiled* visible windows (also on other displays) and exchanges order, weight, column slot, workspace (dialogs included) and frames — so the window can cross displays (`exchange`, shared with drag and drop).
 - **`swap master`**: exchanges the window with the first tiled window of its workspace.
-- `swap`, `swap master`, `accordion` and drag and drop act on tiled windows only: on a floating or scratchpad window they do nothing.
+- `swap`, `swap master`, `accordion` and drag and drop act on tiled windows only: on a floating or scratchpad window they do nothing. "Tiled" means the same everywhere (`WindowManager.isTiled`): taking a tile, on screen, and not native full screen, so a full-screen window is neither laid out nor swapped, resized or made master.
+- Commands you give (shortcuts, the `retile` action) retile at once (`retile`); events (notifications, timers) coalesce into one retile a moment later (`scheduleRetile`). Neither runs while the apps running at start are still being picked up: that ends with one retile of its own.
 - While the focus is held on an empty display (see [Empty workspaces](07-workspaces-and-displays.md#empty-workspaces)) the window left behind on the other display is not the focused one for any command: `focus`, `swap`, `resize`, `float`, `accordion`, `move-to-workspace` and `move-to-scratchpad` leave it alone.
 - **`float`**: toggles floating for the focused window; a floating window is raised and focused. The choice is remembered (and saved) and config reloads no longer override it.
 
