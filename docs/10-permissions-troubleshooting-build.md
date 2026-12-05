@@ -25,7 +25,7 @@ notifications, drivers/kexts, root.
 |---|---|
 | Shortcuts, mouse, tiling do nothing | Accessibility granted *to this build*? (menu shows a problem; after a rebuild with a different signature, remove and re-add HyperSpace in System Settings → Privacy & Security → Accessibility) |
 | Menu icon is ⚠︎ | Click the top menu item: permission → opens the pane; config error → opens the file. The last valid config remains active |
-| Config change not applied | Fix the error shown; check JSON syntax; remember unknown keys are silently ignored (typos); use the `reload` action |
+| Config change not applied | Fix the error shown; check JSON syntax; a misspelt key is an error too (`unknown key '…'`); use the `reload` action |
 | A remap does nothing | Is the key name right? Several rules on the same key: the most specific wins. Rules for a keyboard name must match its product name (see *Copy Debug Info → keyboards*) |
 | "too many different combinations (at most 8)" | Reduce distinct combinations as remap targets |
 | A key combination from F13–F20 acts oddly | Carriers use F13–F20: avoid binding those keys yourself |

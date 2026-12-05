@@ -207,6 +207,7 @@ Three workspaces, assigned apps, a scratchpad and a few remaps:
 
 ## What is not in the config
 
+- **DPI preset in use**: a Mac preference (`UserDefaults`, key `mouseDPIPreset`): which of `mouse.dpi` is active, kept across launches.
 - **Keyboard lock duration**: a Mac preference (`UserDefaults`, key `keyboardLockMinutes`; choices 1/3/5/10 minutes or never; default 3).
 - **Workspace state**: `~/Library/Application Support/HyperSpace/workspaces.json` ([page 7](07-workspaces-and-displays.md#saved-state-and-restore)).
 - **Per-display layout and master ratio**: changed by actions (`layout …`, `ratio …`); they are **not written** to the file but are kept per display UUID in `workspaces.json`, so they survive a restart and unplugging the monitor.

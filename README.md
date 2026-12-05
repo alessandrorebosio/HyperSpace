@@ -1,7 +1,7 @@
 # HyperSpace
 
 Keyboard mapper, mouse mapper and tiling window manager for macOS in a single menu bar app.
-Swift + AppKit, no dependencies, ~1.8 MB binary (stripped, arm64).
+Swift + AppKit, no dependencies, ~2 MB binary (stripped, arm64).
 
 **The only permission required: Accessibility.** No Input Monitoring, no Screen Recording,
 no notifications, no drivers/kexts, no root.
@@ -11,7 +11,7 @@ no notifications, no drivers/kexts, no root.
 - **Keyboard**: shortcuts for any action, per-keyboard key remaps in the system's HID layer (no permission, zero CPU),
   a key turned into a combination (caps lock → hyper), a keyboard lock for cleaning. → [Keyboard](docs/03-keyboard.md)
 - **Mouse and trackpad**: extra buttons mapped to actions (universal Back/Forward included), reversed scroll wheel,
-  modifier + drag to move and resize windows, trackpad edge sliders and corner double taps. → [Mouse](docs/04-mouse.md)
+  modifier + drag to move and resize windows, trackpad edge sliders and corner double taps, DPI presets for mice that support them. → [Mouse](docs/04-mouse.md)
 - **Tiling**: `tall`, `wide`, `columns` (i3-style), `monocle` and `accordion` layouts, gaps, floating apps and
   windows, resizing and moving from the keyboard. → [Tiling](docs/06-tiling.md)
 - **Workspaces**: virtual workspaces with a home display each, pinned to a monitor if you like, app rules,
@@ -83,7 +83,7 @@ Key names: [Keyboard](docs/03-keyboard.md#key-names).
 | [Overview and architecture](docs/01-architecture.md) | Modules, threads, data flow from config to features |
 | [Configuration](docs/02-configuration.md) | `config.json`: every section and key, defaults, reload, errors |
 | [Keyboard](docs/03-keyboard.md) | Shortcuts, key names, per-keyboard remaps, combinations, keyboard lock |
-| [Mouse](docs/04-mouse.md) | Button mapping, reverse scroll, modifier + drag, trackpad edge sliders and corners |
+| [Mouse](docs/04-mouse.md) | Button mapping, reverse scroll, modifier + drag, DPI presets, trackpad edge sliders and corners |
 | [Actions](docs/05-actions.md) | Full list of actions and their arguments |
 | [Tiling](docs/06-tiling.md) | Layouts, gaps, floating windows and rules, resize, focus/swap, drag and drop |
 | [Workspaces and displays](docs/07-workspaces-and-displays.md) | Workspaces per display, pins, app rules, saved state |

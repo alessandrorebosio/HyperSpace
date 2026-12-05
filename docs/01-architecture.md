@@ -5,10 +5,10 @@
 ```
 Sources/HyperSpace/
 ├── main.swift          entry point: NSApplication + AppDelegate (or the `--render-settings` screenshots, no AppDelegate)
-├── App/                AppDelegate, StatusMenu (menu bar), MainMenu (app menu), WorkspaceOverview
+├── App/                AppDelegate, StatusMenu (menu bar), MainMenu (app menu), WorkspaceOverview, DPIIndicator, HUDPanel
 ├── Core/               config, actions, event tap and its decisions (TapState), key codes, permissions
 ├── Keyboard/           HID remaps, keyboard lock, caps lock, synthetic keys, layout
-├── Mouse/              DragController (bridge between tap and window manager), EdgeSliders + EdgeSliderTracker/CornerTapTracker (trackpad edges and corners)
+├── Mouse/              DragController (bridge between tap and window manager), EdgeSliders + EdgeSliderTracker/CornerTapTracker (trackpad edges and corners), MouseDPI + HIDPP (DPI presets)
 ├── Settings/           SwiftUI settings window (models + views, FileSync)
 └── Tiling/             WindowManager, layouts, workspaces, AX, scratchpad
 Tests/HyperSpaceTests/  Swift Testing tests, one file per subject, shared helpers in TestHelpers.swift
@@ -18,24 +18,26 @@ Resources/              Info.plist, AppIcon.icns (drawn by scripts/make-icon.py)
 
 ### `App/`
 - **`AppDelegate`** wires everything: owns `ConfigStore`, `KeyboardRemapper`, `WindowManager`, `ActionRunner`, `EventTap` (with its
-  `DragController`), `EdgeSliders`, `WorkspaceOverview`, `SettingsWindowController`, `StatusMenu`. Requests Accessibility at launch, applies configs, builds the *Copy Debug Info* report, and on quit
-  resets the keyboards, stops the trackpad sliders, saves state and brings parked windows back. It detects a login launch (`launchedAtLogin`) so apps macOS reopens by itself
+  `DragController`), `EdgeSliders`, `MouseDPI`, `WorkspaceOverview`, `SettingsWindowController`, `StatusMenu`. Requests Accessibility at launch, applies configs, builds the *Copy Debug Info* report, and on quit
+  resets the keyboards, gives the mice their DPI button back, stops the trackpad sliders, saves state and brings parked windows back. It detects a login launch (`launchedAtLogin`) so apps macOS reopens by itself
   do not make you jump between workspaces.
 - **`StatusMenu`**: menu bar icon and menu (rebuilt only when opened).
 - **`MainMenu`**: the app's menu bar while the Settings window is open (⌘W, ⌘Q, ⌘, copy/paste).
 - **`WorkspaceOverview`**: the panel of every workspace with its apps and shortcut, shown while `workspace-overview` is held.
+- **`DPIIndicator`**: the short on-screen note of the DPI preset just picked.
+- **`HUDPanel`**: the floating, click-through panel both of them are shown in (placement on the pointer's display, fades that a new show cancels).
 
 ### `Core/`
-- **`Config.swift`**: `RawConfig` (the JSON as written) → `Config` (validated and compiled: `remaps`, `TapConfig`, `TilingConfig`). `TapConfig` holds the lookup tables used by the event tap.
+- **`Config.swift`**: `RawConfig` (the JSON as written; every key it knows is listed once in **`ConfigKeys.swift`**, which reports unknown keys and gives the order `ConfigWriter` writes them in) → `Config` (validated and compiled: `remaps`, `TapConfig`, `TilingConfig`). `TapConfig` holds the lookup tables used by the event tap.
 - **`DefaultConfig.swift`**, **`ConfigLocation.swift`** (where the config file is: the path each user chose, the standard one, the legacy one; moving it), **`ConfigStore.swift`** (load, watch, reload), **`ConfigWriter.swift`** (rewrites the file for the settings UI).
 - **`Action.swift`** (text → `Action`), **`ActionRunner.swift`** (runs on the main thread), **`SystemActions.swift`** (`Navigation`, `SystemAction`, `MediaKey`), **`Pointer.swift`** (pointer location, warp, synthetic clicks), **`AppLauncher.swift`**, **`Peripherals.swift`** (battery of wireless keyboards, mice, trackpads).
 - **`Log.swift`** (`log`, `AppInfo`), **`Extensions.swift`** (`nilIfEmpty`, `clamped`, `abbreviatedPath`, `linkTarget`, the `ConfigNamed` protocol), **`Scheduling.swift`** (`asyncAfter(delays:)`, `Debouncer` for "last one wins after a pause", `Coalescer` for "one run per burst").
 - **`EventTap.swift`**: the single active `CGEventTap`, shared by keyboard and mouse. **`TapDiagnostics.swift`**: what the tap saw and ran lately, for the logs and *Copy Debug Info*.
 - **`TapState.swift`**: what the tap decides about each key and button event (pass, swallow, run an action, show or hide the overview, post a carrier's combination), the modifiers held, the swallowed key-ups and button-ups, and suspension while Settings records. A pure value owned by the tap thread, so every decision is tested without a tap.
 - **`KeyCodes.swift`**: key table (name ↔ virtual keycode ↔ HID usage; the modifier key codes come from it). **`Modifiers.swift`**: `Modifiers` and `KeyCombo` with the one parser for modifier lists (also used by `RemapTarget`), and the conversions from `CGEventFlags` and `NSEvent.ModifierFlags`.
-- **`RemapTarget.swift`**: remap destination (single key or combination) and `CarrierPool`.
+- **`RemapTarget.swift`**: remap destination (single key or combination), `KeyboardTarget` and `RemapRule` (which keyboards a rule is for), and `CarrierPool`.
 - **`Permissions.swift`**: Accessibility check, opening the settings pane, and the words for a missing permission.
-- **`DeviceWatcher.swift`**: IOKit match notifications for keyboards and trackpads plugged in.
+- **`DeviceWatcher.swift`**: IOKit notifications for keyboards and trackpads plugged in and unplugged, and for the Mac waking.
 
 ### `Keyboard/`
 `KeyboardRemapper` (writes `UserKeyMapping` per keyboard via IOKit; a burst of device changes is debounced into one pair of re-syncs), `KeyEmitter` (synthetic key events), `KeyboardLayout` (maps symbols to the active layout),
@@ -44,6 +46,7 @@ Resources/              Info.plist, AppIcon.icns (drawn by scripts/make-icon.py)
 ### `Mouse/`
 `DragController`: carries modifier+drag from the tap thread to the main thread, keeping only the latest position.
 `EdgeSliders`: the trackpad edge sliders and corners, from MultitouchSupport's frames (on its own thread) through `EdgeSliderTracker` (a slide along the left, right, top or bottom edge) to volume and brightness keys or seek arrows posted on the main thread, and through `CornerTapTracker` (a double tap in a corner) to the corner's action ([details](04-mouse.md#trackpad-edge-sliders-trackpad)).
+`MouseDPI`: the DPI presets, set over HID++ 2.0 (`HIDPP`: reports, features, replies) on the mice that take them, on its own serial queue; the mouse's own DPI button is diverted to step through the presets ([details](04-mouse.md#dpi-presets-dpi)).
 
 ### `Tiling/`
 - **`WindowManager`** (class, stored state, command scope, lifecycle, layout) with its extensions in separate files: **`WindowManager+Workspaces`** (switching, moving a window to a workspace, menu summaries), **`+Displays`** (the display each workspace lives on, which workspace each display shows, displays coming and going, per-display layout), **`+Focus`** (the focused window as the apps report it, giving the focus to a window or an empty display, following it to a workspace), **`+Parking`** (hiding the windows of workspaces not shown and bringing them back), **`+Commands`** (focus, swap, resize, float, accordion, displays), **`+Tracking`** (finding, adopting and forgetting windows), **`+MouseDrag`** (modifier-drag to move and resize), **`+Scratchpad`**, **`+SavedState`**, **`+Debug`** (the report). **`WindowManagerState.swift`** holds the manager's state grouped by concern (`FocusState`, `DragState`, `RestoreSession`, `DiscoveryState`). **`ManagedWindow`** holds `ManagedWindow`; **`WorkspaceSummary`** holds `WorkspaceSummary` (with its per-app list) and `WorkspaceBar`.
@@ -65,6 +68,7 @@ SwiftUI window with a sidebar: `SettingsWindowController`, one model per area (`
 | **`AXQueues` queues** (one per app, `HyperSpace.AX.<pid>`, QoS `userInteractive`) | AX writes (move, resize, park, focus), the batched reads that tracking windows needs (`AX.probe` of every window of an app) and the registration of the app's and its windows' notifications. A slow app only makes itself wait. |
 | **`HyperSpace.navigate` queue** (QoS `userInitiated`) | The `navigate` action's search of the front app's menus (AX reads). |
 | **`HyperSpace.dragLookup` queue** (QoS `userInteractive`) | Which window is under the pointer when a modifier drag starts. |
+| **`HyperSpace.dpi` and `HyperSpace.dpi.reports` queues** | `MouseDPI`: every HID++ request (the first) and the reports the mice send (the second) (a sleeping mouse can take up to its 1.5 s timeout); on quit the release is waited for at most 2 s. |
 | **`HyperSpace.state` queue** (QoS `utility`) | Writes `workspaces.json` off the main thread (the state, titles included, is built on the main thread from the titles cached on the windows). |
 
 Communication rules:
@@ -118,7 +122,7 @@ Mouse movement is intercepted only with the trackpad edge sliders or corners on:
 
 - **Event-driven**: one `AXObserver` per app (`windowCreated`, `windowMiniaturized`/`Deminiaturized`, `focusedWindowChanged`, and per window `UIElementDestroyed`, `moved`, `resized`, `titleChanged`) plus `NSWorkspace` notifications (launch, terminate, activate, hide/unhide, Space change) and screen-parameter changes. The only steady polling is `DisplayMonitor` (every 5 s while tiling runs with two or more displays; none with a single display); the other timers run only while something is pending (the permission poll before Accessibility is granted, the keyboard lock's unlock and countdown).
 - Bursts of events are coalesced into one retile (30 ms delay).
-- Visibility and position of windows come from `CGWindowListCopyWindowInfo` without titles (so no Screen Recording). **A command reads the window list, the displays (`NSScreen`) and the focused window (a synchronous AX call) once**: the first read is kept for the whole command (`WindowManager.scoped {}` or, for a body that returns a value, `scopedValue {}`; nested scopes share it) and every function it calls reuses it, so a workspace switch costs one `CGWindowList` call, one display read and one AX read. Outside a command the window list and the focused window are read afresh each time, while the displays read last are reused for up to 1 s (`WindowManager.screensLifetime`: a burst of focus changes reads them once) and dropped at once on any display change; a newly tracked window drops the cached window list.
+- Visibility and position of windows come from `CGWindowListCopyWindowInfo` without titles (so no Screen Recording). **A command reads the window list, the displays (`NSScreen`) and the focused window (as the app's notifications reported it, then checked again off the main thread) once**: the first read is kept for the whole command (`WindowManager.scoped {}` or, for a body that returns a value, `scopedValue {}`; nested scopes share it) and every function it calls reuses it, so a workspace switch costs one `CGWindowList` call and one display read, and no AX read on the main thread. Outside a command the window list and the focused window are read afresh each time, while the displays read last are reused for up to 1 s (`WindowManager.Delay.screensLifetime`: a burst of focus changes reads them once) and dropped at once on any display change; a newly tracked window drops the cached window list.
 - A window is moved only if its position really differs from the target (1 pt tolerance).
 - See [Tiling](06-tiling.md), [Workspaces and displays](07-workspaces-and-displays.md) and [Scratchpad](08-scratchpad.md).
 
@@ -127,6 +131,6 @@ Mouse movement is intercepted only with the trackpad edge sliders or corners on:
 1. `applicationWillFinishLaunching`: reads from the Apple Event whether the app was launched at login.
 2. `applicationDidFinishLaunching`: menus, status item, observers; requests Accessibility (with prompt); `ConfigStore.start()` (writes the default config if missing, loads it, watches it).
 3. After a login launch, `revealAfter` (90 s) stops apps with a rule from taking you to their workspace.
-4. On quit (`applicationWillTerminate`): `remapper.reset()` (removes HID remaps), `edgeSliders.stop()` (stops the trackpad frames), `windowManager.saveState()`, `restoreHiddenWindows()`. `SIGTERM` and `SIGINT` (`killall`, `pkill`, a logout script) quit the same way: they are turned into `NSApp.terminate`, which is what `make run` and `make install` rely on to quit a running copy.
+4. On quit (`applicationWillTerminate`): `remapper.reset()` (removes HID remaps), `MouseDPI.releaseButtons()` (the DPI buttons back to the mice), `edgeSliders.stop()` (stops the trackpad frames), `windowManager.saveState()`, `restoreHiddenWindows()`. `SIGTERM` and `SIGINT` (`killall`, `pkill`, a logout script) quit the same way: they are turned into `NSApp.terminate`, which is what `make run` and `make install` rely on to quit a running copy.
 
 Double-clicking the already-running app opens the settings (`applicationShouldHandleReopen`).
