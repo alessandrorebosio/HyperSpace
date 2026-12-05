@@ -68,9 +68,10 @@ final class TilingModel: FileBackedModel {
         var hasShortcut: Bool { !toggleKeys.isEmpty || !tileKeys.isEmpty }
     }
 
-    /// A workspace about to be removed with what goes with it, while the page asks to confirm.
-    struct Removal: Equatable {
-        let id: UUID
+    /// Something about to be removed with what goes with it, while the page asks to confirm:
+    /// a workspace (by id), a scratchpad app (by bundle id).
+    struct Removal<ID: Equatable>: Equatable {
+        let id: ID
         let name: String
         /// What goes with it, one line each: its shortcuts, its app rules, its display pin.
         let losses: [String]
@@ -110,21 +111,19 @@ final class TilingModel: FileBackedModel {
             ("Stack windows as an accordion", "accordion"),
             ("Move window to or from the scratchpad", "move-to-scratchpad"),
         ]),
-        ("Mouse", [
-            ("Next DPI preset", "dpi next"),
-            ("Previous DPI preset", "dpi previous"),
-        ]),
     ]
 
-    /// Every window-management action with an editable shortcut, in page order: the single
-    /// source the Shortcuts page and the saved bindings derive from.
+    /// Every action with an editable shortcut, in page order: the window actions of the
+    /// Shortcuts page, then the DPI actions of the Mouse page (`MouseModel.dpiActions`), which
+    /// are `keyboard.bindings` entries too. The single source the pages and the saved bindings
+    /// derive from.
     static let shortcutActions: [String] = {
         var all: [String] = []
         for group in pairedShortcuts {
             for row in group.rows { all += [row.actions.0, row.actions.1] }
         }
         for group in singleShortcuts { all += group.items.map(\.action) }
-        return all
+        return all + MouseModel.dpiActions.map(\.action)
     }()
 
     static let togglePrefix = "scratchpad "
@@ -369,18 +368,14 @@ final class ShortcutConflicts: ObservableObject {
 /// quitting while the window is open.
 final class RunningApps: ObservableObject {
     @Published private(set) var list = TilingModel.uniqueApps(AppLauncher.runningApps)
-    private var observer: NSObjectProtocol?
+    private var observer: NotificationObserver?
 
     init() {
-        observer = NotificationCenter.default.addObserver(forName: AppLauncher.runningAppsDidChange, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationObserver(AppLauncher.runningAppsDidChange) { [weak self] _ in
             guard let self else { return }
             let apps = TilingModel.uniqueApps(AppLauncher.runningApps)
             if !apps.elementsEqual(list, by: { $0 == $1 }) { list = apps }
         }
-    }
-
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
     /// The running apps that are not in `taken` yet: what an Add App menu offers.

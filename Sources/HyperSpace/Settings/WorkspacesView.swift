@@ -14,12 +14,7 @@ struct WorkspacesView: View {
     var body: some View {
         // Worked out once for both layouts of the list: each row's other names and display choices.
         let rows = WorkspaceRow.rows(model: model, store: store)
-        Form {
-            PageHero(page: .workspaces)
-            PermissionNotice()
-            SaveErrorNotice(status: store.saveStatus)
-            TilingOffNotice(model: store.options)
-
+        SettingsPage(page: .workspaces, status: store.saveStatus, tiling: store.options) {
             Section {
                 if rows.isEmpty {
                     EmptyRow(symbol: "square.stack.3d.up", text: "No workspaces: every window shares one")
@@ -54,23 +49,15 @@ struct WorkspacesView: View {
                 }
                 ForEach(model.assignments) { rule in
                     AppRuleRow(app: rule.app, remove: { model.removeAssignment(rule.id) }) {
-                        Picker("Workspace of \(AppLauncher.name(rule.app))", selection: Binding(get: { rule.workspace }, set: { if let id = $0 { model.setAssignment(rule.id, workspace: id) } })) {
-                            ForEach(model.workspaces) { workspace in
-                                Text(workspace.name).tag(Optional(workspace.id))
-                            }
-                            if rule.workspace == nil {
-                                Text("\(rule.text) (no such workspace)").tag(UUID?.none)
-                            }
+                        SettingPicker("Workspace of \(AppLauncher.name(rule.app))", selection: rule.workspace,
+                                      choices: Self.workspaceChoices(model.workspaces, for: rule)) {
+                            if let id = $0 { model.setAssignment(rule.id, workspace: id) }
                         }
-                        .labelsHidden()
-                        .fixedSize()
                     }
                 }
             } header: {
                 SectionHeader(title: "App Rules") {
-                    AddAppMenu(apps: apps, taken: model.assignments.map(\.app), add: model.addAssignment) {
-                        if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addAssignment(bundleID) }
-                    }
+                    AddAppMenu(apps: apps, taken: model.assignments.map(\.app), add: model.addAssignment)
                     .disabled(model.workspaces.isEmpty)
                     .help(model.workspaces.isEmpty ? "Add a workspace first" : "Open an app's windows in a workspace")
                 }
@@ -78,15 +65,15 @@ struct WorkspacesView: View {
                 SectionFooter("New windows of these apps open in their workspace.")
             }
         }
-        .formStyle(.grouped)
-        .confirmationDialog(model.removal.map { "Remove the workspace “\($0.name)”?" } ?? "",
-                            isPresented: Binding(get: { model.removal != nil }, set: { if !$0 { model.cancelRemoval() } }),
-                            titleVisibility: .visible, presenting: model.removal) { _ in
-            Button("Remove Workspace", role: .destructive) { model.confirmRemoval() }
-            Button("Cancel", role: .cancel) { model.cancelRemoval() }
-        } message: { removal in
-            Text("These go with it:\n" + removal.losses.map { "• \($0)" }.joined(separator: "\n"))
-        }
+        .modifier(RemovalConfirmation(removal: model.removal, title: { "Remove the workspace “\($0.name)”?" },
+                                      button: "Remove Workspace", confirm: model.confirmRemoval, cancel: model.cancelRemoval))
+    }
+
+    /// An app rule's menu: the workspaces, and the one the rule names when there is none such.
+    private static func workspaceChoices(_ workspaces: [TilingModel.Workspace], for rule: TilingModel.Assignment) -> [PickerChoice<UUID?>] {
+        var choices = workspaces.map { PickerChoice(label: $0.name, value: Optional($0.id)) }
+        if rule.workspace == nil { choices.append(PickerChoice(label: "\(rule.text) (no such workspace)", value: nil)) }
+        return choices
     }
 }
 
@@ -171,14 +158,10 @@ private struct WorkspaceRow: View, Identifiable {
     /// At most `Metrics.displayMenuWidth` wide: a long display name (one not connected, say) is
     /// truncated rather than widening the page.
     private func displayPicker(alignment: Alignment) -> some View {
-        Picker("Display of workspace \(workspace.name)",
-               selection: Binding(get: { workspace.display }, set: { model.setDisplay($0, for: workspace.id) })) {
-            ForEach(displays, id: \.self) { option in
-                if option.startsGroup { Divider() }
-                Text(option.label).tag(option.value)
-            }
+        SettingPicker("Display of workspace \(workspace.name)", selection: workspace.display,
+                      groups: TilingModel.displayGroups(displays), fitsChoice: false) {
+            model.setDisplay($0, for: workspace.id)
         }
-        .labelsHidden()
         .frame(maxWidth: Metrics.displayMenuWidth, alignment: alignment)
         .help("Pin the workspace to a display: by position (whichever monitor is second or third) or a monitor by name. It shows there while that display is connected")
     }

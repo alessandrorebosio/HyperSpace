@@ -84,18 +84,32 @@ final class TrackpadModel: ObservableObject, FileBackedModel {
         edit { corners[corner] = value }
     }
 
-    static func label(_ action: EdgeAction, vertical: Bool) -> String {
+    /// An edge action's name, in Title Case like the ready-made actions of the corners and
+    /// the mouse buttons.
+    static func label(_ action: EdgeAction) -> String {
         switch action {
         case .volume: return "Volume"
-        case .brightness: return "Display brightness"
-        case .seek: return vertical ? "Seek (up is forward)" : "Seek (right is forward)"
-        case .none: return "Nothing"
+        case .brightness: return "Display Brightness"
+        case .seek: return "Seek"
+        case .none: return Wording.nothing
         }
     }
 
-    static func cornerLabel(_ action: String?) -> String {
-        guard let action else { return "Nothing" }
-        return MouseModel.actionLabel(action)
+    /// The choices of an edge's menu.
+    static let edgeChoices = [PickerGroup(choices: EdgeAction.allCases.map { PickerChoice(label: label($0), value: $0) })]
+
+    /// What a corner's menu holds: Nothing, the ready-made actions of the mouse buttons by
+    /// group, and the corner's own action when it is none of them (written by hand), so the
+    /// menu always shows the choice. "none" stands for Nothing.
+    static func cornerChoices(current: String?) -> [PickerGroup<String>] {
+        var groups = [PickerGroup(choices: [PickerChoice(label: Wording.nothing, value: "none")])]
+        groups += MouseModel.presetGroups.map { group in
+            PickerGroup(title: group.title, choices: group.items.map { PickerChoice(label: $0.label, value: $0.value) })
+        }
+        if let current, !groups.contains(where: { $0.choices.contains { $0.value == current } }) {
+            groups.append(PickerGroup(choices: [PickerChoice(label: MouseModel.actionLabel(current), value: current)]))
+        }
+        return groups
     }
 
     static func cornerTitle(_ corner: TrackpadCorner) -> String {

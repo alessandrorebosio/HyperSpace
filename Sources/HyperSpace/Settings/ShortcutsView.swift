@@ -11,12 +11,7 @@ struct ShortcutsView: View {
     @ObservedObject var conflicts: ShortcutConflicts
 
     var body: some View {
-        Form {
-            PageHero(page: .shortcuts)
-            PermissionNotice()
-            SaveErrorNotice(status: store.saveStatus)
-            TilingOffNotice(model: store.options)
-
+        SettingsPage(page: .shortcuts, status: store.saveStatus, tiling: store.options) {
             ForEach(TilingModel.pairedShortcuts, id: \.title) { group in
                 Section {
                     ShortcutGrid(columns: [group.columns.0, group.columns.1], leading: group.leading) {
@@ -39,10 +34,7 @@ struct ShortcutsView: View {
             ForEach(TilingModel.singleShortcuts, id: \.group) { group in
                 Section {
                     ForEach(group.items, id: \.action) { item in
-                        SettingRow(title: item.title) {
-                            ShortcutCap(store: store, name: item.title, action: item.action)
-                                .equatable()
-                        }
+                        ShortcutRow(title: item.title, cap: ShortcutCap(store: store, name: item.title, action: item.action))
                     }
                 } header: {
                     Text(group.group)
@@ -53,6 +45,5 @@ struct ShortcutsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }

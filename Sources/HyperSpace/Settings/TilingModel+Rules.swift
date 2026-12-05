@@ -35,6 +35,20 @@ extension TilingModel {
         return options
     }
 
+    /// The display choices for a menu: a new group where an option starts one.
+    static func displayGroups(_ options: [DisplayOption]) -> [PickerGroup<String>] {
+        var groups: [PickerGroup<String>] = []
+        for option in options {
+            let choice = PickerChoice(label: option.label, value: option.value)
+            if option.startsGroup || groups.isEmpty {
+                groups.append(PickerGroup(choices: [choice]))
+            } else {
+                groups[groups.count - 1] = PickerGroup(choices: groups[groups.count - 1].choices + [choice])
+            }
+        }
+        return groups
+    }
+
     /// "Second display", "Third display", then "Display 4"… (the first is the main one).
     static func positionLabel(_ number: Int) -> String {
         switch number {
@@ -66,12 +80,21 @@ extension TilingModel {
         return losses
     }
 
-    /// Whether the rule for `app` (nil: any) and `title` (empty: every window) is already listed.
-    static func floatingRuleExists(app: String?, title: String, floating: [String], floatingWindows: [FloatingWindowRule]) -> Bool {
+    /// Whether the title rule for `app` (nil: any) and `title` is already listed; an empty
+    /// title makes no rule.
+    static func floatingRuleExists(app: String?, title: String, in floatingWindows: [FloatingWindowRule]) -> Bool {
         let title = title.trimmingCharacters(in: .whitespaces)
-        if title.isEmpty { return app.map(floating.contains) ?? false }
-        guard let rule = TilingConfig.floatingRule(app: app, title: title) else { return false }
+        guard !title.isEmpty, let rule = TilingConfig.floatingRule(app: app, title: title) else { return false }
         return floatingWindows.contains(rule)
+    }
+
+    /// What goes when scratchpad app `pad` is removed, one line each, for the confirmation:
+    /// its shortcuts. Nothing for an app still waiting for its first one.
+    static func removalLosses(of pad: ScratchpadApp) -> [String] {
+        var losses: [String] = []
+        if !pad.toggleKeys.isEmpty { losses.append("Its show / hide shortcut " + RemapTarget.label(pad.toggleKeys)) }
+        if !pad.tileKeys.isEmpty { losses.append("Its to tiling and back shortcut " + RemapTarget.label(pad.tileKeys)) }
+        return losses
     }
 
     /// The running apps that are not in `taken` yet: what an Add App menu offers.

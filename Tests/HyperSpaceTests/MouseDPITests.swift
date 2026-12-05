@@ -146,4 +146,29 @@ import Testing
         #expect(MouseModel.newPreset(after: [800], bounds: 400...4000) == 1600)
         #expect(MouseModel.newPreset(after: [3200], bounds: 400...4000) == 4000)
     }
+
+    /// Removing a preset keeps the same one in use; the one in use removed, a neighbour takes over.
+    @Test func theActivePresetStaysWhenAnotherGoes() {
+        // [800, 1600, 3200], 1600 in use: 800 goes, 1600 is now the first.
+        #expect(MouseModel.activeAfterRemoving(0, active: 1, remaining: 2) == 0)
+        // 3200 goes: 1600 stays where it was.
+        #expect(MouseModel.activeAfterRemoving(2, active: 1, remaining: 2) == 1)
+        // 1600 itself goes: the next one (3200) takes its place.
+        #expect(MouseModel.activeAfterRemoving(1, active: 1, remaining: 2) == 1)
+        // The last one in use goes: the one before.
+        #expect(MouseModel.activeAfterRemoving(2, active: 2, remaining: 2) == 1)
+        #expect(MouseModel.activeAfterRemoving(0, active: 0, remaining: 0) == 0)
+    }
+
+    /// Rows keep their ids across a reload, matched by the value the file had for them.
+    @Test func presetRowsKeepTheirIds() {
+        let a = MouseModel.DPIPreset(value: 800), b = MouseModel.DPIPreset(value: 1650)
+        // b was stepped from 1600 and not saved yet: the file still says 1600.
+        let reloaded = MouseModel.presets([800, 1600, 3200], replacing: [a, b], loaded: [800, 1600])
+        #expect(reloaded.map(\.value) == [800, 1600, 3200])
+        #expect(reloaded[0].id == a.id && reloaded[1].id == b.id)
+        #expect(![a.id, b.id].contains(reloaded[2].id))
+        // Rows not lined up with what was loaded: matched by what they show.
+        #expect(MouseModel.presets([800], replacing: [a, b], loaded: nil).first?.id == a.id)
+    }
 }

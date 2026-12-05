@@ -57,6 +57,59 @@ struct AppLabel: View {
 
 // MARK: - Page structure
 
+/// Every page but General: a grouped Form with the hero, the notices that stop the page from
+/// working (the permission, a save error, on the window pages tiling being off) and then the
+/// page's sections.
+struct SettingsPage<Accessory: View, Content: View>: View {
+    let page: SettingsNavigation.Page
+    /// What keeps the page from saving: its model's.
+    let status: SaveStatus
+    /// Another model's save status, for a page that also writes through it (the Mouse page's
+    /// DPI shortcuts are bindings, written by the window pages' model).
+    var otherStatus: SaveStatus?
+    /// The permission notice's line, when the page says more than the default one.
+    var permissionDetail: String?
+    /// The window pages: *Tiling is off* while it is.
+    var tiling: TilingOptionsModel?
+    let accessory: Accessory
+    let content: Content
+
+    init(page: SettingsNavigation.Page, status: SaveStatus, otherStatus: SaveStatus? = nil, permissionDetail: String? = nil,
+         tiling: TilingOptionsModel? = nil, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.page = page
+        self.status = status
+        self.otherStatus = otherStatus
+        self.permissionDetail = permissionDetail
+        self.tiling = tiling
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    var body: some View {
+        Form {
+            PageHero(page: page) { accessory }
+            if let permissionDetail {
+                PermissionNotice(detail: permissionDetail)
+            } else {
+                PermissionNotice()
+            }
+            SaveErrorNotice(status: status)
+            if let otherStatus { SaveErrorNotice(status: otherStatus, unlessShownBy: status) }
+            if let tiling { TilingOffNotice(model: tiling) }
+            content
+        }
+        .formStyle(.grouped)
+    }
+}
+
+extension SettingsPage where Accessory == EmptyView {
+    init(page: SettingsNavigation.Page, status: SaveStatus, otherStatus: SaveStatus? = nil, permissionDetail: String? = nil,
+         tiling: TilingOptionsModel? = nil, @ViewBuilder content: () -> Content) {
+        self.init(page: page, status: status, otherStatus: otherStatus, permissionDetail: permissionDetail, tiling: tiling,
+                  accessory: { EmptyView() }, content: content)
+    }
+}
+
 /// First section of every page: the page's icon, name and what it is for, with an optional
 /// control on the right (the Tiling page puts its on/off switch there, like Wi-Fi in System
 /// Settings).
@@ -165,6 +218,69 @@ struct SettingRow<Control: View>: View {
             RowLabel(title, detail: detail)
             Spacer(minLength: Metrics.rowGap)
             control
+        }
+    }
+}
+
+/// A choice of a `SettingPicker`: its words and its value.
+struct PickerChoice<Value: Hashable> {
+    let label: String
+    let value: Value
+}
+
+/// Choices that go together in a `SettingPicker`: set apart from the others, under a title if
+/// there is one.
+struct PickerGroup<Value: Hashable> {
+    var title: String?
+    let choices: [PickerChoice<Value>]
+}
+
+/// A pop-up menu whose title is hidden (the row around it shows one), reading a model's value
+/// and changing it through the model's setter, like `SettingSwitch`. Sized to its choice,
+/// unless `fitsChoice` is false (the caller then gives it a width).
+struct SettingPicker<Value: Hashable>: View {
+    let title: String
+    let selection: Value
+    let groups: [PickerGroup<Value>]
+    var fitsChoice = true
+    let set: (Value) -> Void
+
+    init(_ title: String, selection: Value, groups: [PickerGroup<Value>], fitsChoice: Bool = true, set: @escaping (Value) -> Void) {
+        self.title = title
+        self.selection = selection
+        self.groups = groups
+        self.fitsChoice = fitsChoice
+        self.set = set
+    }
+
+    /// One list of choices.
+    init(_ title: String, selection: Value, choices: [PickerChoice<Value>], fitsChoice: Bool = true, set: @escaping (Value) -> Void) {
+        self.init(title, selection: selection, groups: [PickerGroup(choices: choices)], fitsChoice: fitsChoice, set: set)
+    }
+
+    var body: some View {
+        let picker = Picker(title, selection: Binding(get: { selection }, set: set)) {
+            ForEach(groups.indices, id: \.self) { index in
+                let group = groups[index]
+                if index > 0 && group.title == nil { Divider() }
+                if let title = group.title {
+                    Section(title) { items(group) }
+                } else {
+                    items(group)
+                }
+            }
+        }
+        .labelsHidden()
+        if fitsChoice {
+            picker.fixedSize()
+        } else {
+            picker
+        }
+    }
+
+    private func items(_ group: PickerGroup<Value>) -> some View {
+        ForEach(group.choices, id: \.value) { choice in
+            Text(choice.label).tag(choice.value)
         }
     }
 }
@@ -432,10 +548,21 @@ extension EnvironmentValues {
 /// redraws this notice, not the page.
 struct SaveErrorNotice: View {
     @ObservedObject var status: SaveStatus
+    /// Another notice above on the page: the same problem (a syntax error both models
+    /// report) shows once.
+    @ObservedObject private var above: SaveStatus
     @Environment(\.openConfig) private var openConfig
 
+    init(status: SaveStatus, unlessShownBy above: SaveStatus? = nil) {
+        self.status = status
+        self.above = above ?? SaveErrorNotice.none
+    }
+
+    /// No notice above.
+    private static let none = SaveStatus()
+
     var body: some View {
-        if let problem = status.problem {
+        if let problem = status.problem, problem != above.problem {
             Section {
                 NoticeRow(symbol: Wording.warningSymbol, color: .red, title: problem.title,
                           detail: problem.message, button: Wording.editConfig, action: openConfig)
@@ -455,6 +582,29 @@ struct TilingOffNotice: View {
                           detail: "\(Wording.tilingOff). These settings are kept and apply as soon as it is on.",
                           button: "Turn On") { model.setEnabled(true) }
             }
+        }
+    }
+}
+
+/// Asks before something with things attached goes (a workspace with shortcuts, a scratchpad
+/// app with its shortcuts): what is removed in the title, what goes with it as a list.
+struct RemovalConfirmation<ID: Equatable>: ViewModifier {
+    let removal: TilingModel.Removal<ID>?
+    /// "Remove the workspace “web”?", for the removal shown.
+    let title: (TilingModel.Removal<ID>) -> String
+    /// The destructive button ("Remove Workspace").
+    let button: String
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(removal.map(title) ?? "",
+                                   isPresented: Binding(get: { removal != nil }, set: { if !$0 { cancel() } }),
+                                   titleVisibility: .visible, presenting: removal) { _ in
+            Button(button, role: .destructive, action: confirm)
+            Button("Cancel", role: .cancel, action: cancel)
+        } message: { removal in
+            Text("These go with it:\n" + removal.losses.map { "• \($0)" }.joined(separator: "\n"))
         }
     }
 }
@@ -559,27 +709,44 @@ struct AddButton: View {
 }
 
 /// "+ Add App", drawn like AddButton: a menu of the candidate apps, then a last entry
-/// (*Other App…*) that asks for any other app.
+/// (*Other App…*) that asks for any other app with an open panel. Every app chosen goes to `add`.
+/// With a `title` it is a menu button showing the current choice instead (the title rule's
+/// app), and a `leading` item can come first (*Any app*).
 /// It alone observes the running apps: an app opening or quitting redraws the menu, not the page.
 struct AddAppMenu: View {
     @ObservedObject var apps: RunningApps
     /// The apps already in the list: not offered again.
-    let taken: [String]
+    var taken: [String] = []
+    /// The current choice, shown on the button; nil for "+ Add App".
+    var title: String?
+    /// An item before the apps, with what it does.
+    var leading: (title: String, action: () -> Void)?
+    /// The open panel's button.
+    var prompt = "Add"
     let add: (String) -> Void
-    let choose: () -> Void
 
     var body: some View {
         Menu {
+            if let leading {
+                Button(leading.title, action: leading.action)
+                Divider()
+            }
             ForEach(apps.candidates(excluding: taken), id: \.bundleID) { app in
                 Button(app.name) { add(app.bundleID) }
             }
             Divider()
-            Button(Wording.otherApp, action: choose)
+            Button(Wording.otherApp) {
+                if let bundleID = SettingsPanels.chooseApp(prompt: prompt) { add(bundleID) }
+            }
         } label: {
-            AddLabel(title: "Add App")
+            if let title {
+                Text(title)
+            } else {
+                AddLabel(title: "Add App")
+            }
         }
-        .modifier(BorderedMenu())
-        .controlSize(.small)
+        .modifier(BorderedMenu(indicator: title == nil ? .hidden : .visible))
+        .controlSize(title == nil ? .small : .regular)
     }
 }
 
@@ -601,34 +768,25 @@ struct ChoiceGroup {
     let items: [(label: String, value: String)]
 }
 
-/// A menu with a long, fixed list in submenus (every key, the ready-made actions), an optional
-/// first item before a divider and an optional last one after another. Without a `title` it is
-/// the small ▾ next to a key cap, for picking instead of pressing; with one it is a menu button
-/// showing the current choice (a trackpad corner's action). The list never changes, so the menu
-/// is only built again for another owner or title (`==`): a key press while recording redraws
-/// every row, not this.
+/// The small ▾ next to a key cap, for picking instead of pressing: a long, fixed list in
+/// submenus (every key, the ready-made actions) and an optional last item after a divider.
+/// The list never changes, so the menu is only built again for another owner (`==`): a key
+/// press while recording redraws every row, not this.
 struct GroupedChoiceMenu: View, Equatable {
-    /// What the menu belongs to (a rule, a corner).
+    /// What the menu belongs to (a rule).
     let id: AnyHashable
-    /// The current choice, shown on the button; nil for the ▾.
-    var title: String?
     let help: String
-    /// For VoiceOver, when the menu belongs to a row: names the row ("What Caps Lock becomes").
+    /// For VoiceOver: names the row ("Choose what Caps Lock becomes").
     var label: String?
     let groups: [ChoiceGroup]
-    var first: (label: String, value: String)?
     var last: (label: String, value: String)?
     /// Called with the chosen value; the same for a given owner.
     let choose: (String) -> Void
 
-    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.title == b.title && a.label == b.label }
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.label == b.label }
 
     var body: some View {
         Menu {
-            if let first {
-                Button(first.label) { choose(first.value) }
-                Divider()
-            }
             ForEach(groups, id: \.title) { group in
                 Menu(group.title) {
                     ForEach(group.items, id: \.value) { item in
@@ -641,16 +799,12 @@ struct GroupedChoiceMenu: View, Equatable {
                 Button(last.label) { choose(last.value) }
             }
         } label: {
-            if let title {
-                Text(title)
-            } else {
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-            }
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
         }
-        .modifier(BorderedMenu(indicator: title == nil ? .hidden : .visible))
-        .controlSize(title == nil ? .small : .regular)
+        .modifier(BorderedMenu())
+        .controlSize(.small)
         .help(help)
-        .accessibilityLabel(title.map { "\(label ?? help): \($0)" } ?? label ?? help)
+        .accessibilityLabel(label ?? help)
     }
 }
 

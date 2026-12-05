@@ -12,12 +12,7 @@ struct WindowRulesView: View {
     let apps: RunningApps
 
     var body: some View {
-        Form {
-            PageHero(page: .windowRules)
-            PermissionNotice()
-            SaveErrorNotice(status: store.saveStatus)
-            TilingOffNotice(model: store.options)
-
+        SettingsPage(page: .windowRules, status: store.saveStatus, tiling: store.options) {
             Section {
                 if model.floating.isEmpty && model.floatingWindows.isEmpty {
                     EmptyRow(symbol: "macwindow", text: "No floating rules: every window is tiled")
@@ -36,9 +31,7 @@ struct WindowRulesView: View {
                              floatingWindows: model.floatingWindows)
             } header: {
                 SectionHeader(title: "Floating") {
-                    AddAppMenu(apps: apps, taken: model.floating, add: model.addFloating) {
-                        if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addFloating(bundleID) }
-                    }
+                    AddAppMenu(apps: apps, taken: model.floating, add: model.addFloating)
                     .help("Float every window of an app")
                 }
             } footer: {
@@ -47,7 +40,7 @@ struct WindowRulesView: View {
 
             Section {
                 if model.scratchpadApps.isEmpty {
-                    EmptyRow(symbol: "rectangle.on.rectangle", text: "No scratchpad apps: add one to show and hide it with a shortcut")
+                    EmptyRow(symbol: "rectangle.on.rectangle", text: "No scratchpad apps: every app shows and hides as usual")
                 } else {
                     ShortcutGrid(columns: ["Show / hide", "To tiling and back"], leading: "App", trailing: RemoveButton.width) {
                         ForEach(model.scratchpadApps) { pad in
@@ -62,23 +55,22 @@ struct WindowRulesView: View {
                                             field: .shortcut(pad.tileAction))
                                     .equatable()
                                 Spacer(minLength: 0)
-                                RemoveButton(what: "\(name) from the scratchpad apps") { model.removeScratchpadApp(pad.bundleID) }
+                                RemoveButton(what: "\(name) from the scratchpad apps") { model.askToRemoveScratchpadApp(pad.bundleID) }
                             }
                         }
                     }
                 }
             } header: {
                 SectionHeader(title: "Scratchpad Apps") {
-                    AddAppMenu(apps: apps, taken: model.scratchpadApps.map(\.bundleID), add: model.addScratchpadApp) {
-                        if let bundleID = SettingsPanels.chooseApp(prompt: "Add") { model.addScratchpadApp(bundleID) }
-                    }
+                    AddAppMenu(apps: apps, taken: model.scratchpadApps.map(\.bundleID), add: model.addScratchpadApp)
                     .help("Show and hide an app with a shortcut")
                 }
             } footer: {
                 SectionFooter("Show / hide puts the app centered above the other windows, and hides it again. To tiling and back moves its window into the current workspace, and back into the scratchpad. " + ShortcutRecorder.hint)
             }
         }
-        .formStyle(.grouped)
+        .modifier(RemovalConfirmation(removal: model.removal, title: { "Remove “\($0.name)” from the scratchpad apps?" },
+                                      button: "Remove App", confirm: model.confirmRemoval, cancel: model.cancelRemoval))
     }
 }
 
@@ -88,14 +80,14 @@ struct WindowRulesView: View {
 private struct NewTitleRule: View {
     let model: WindowRulesModel
     @ObservedObject var draft: FloatingRuleDraft
-    @ObservedObject var apps: RunningApps
+    /// Observed by the app menu, not by this row.
+    let apps: RunningApps
     let floatingWindows: [FloatingWindowRule]
 
     var body: some View {
-        let exists = !draft.trimmedTitle.isEmpty
-            && TilingModel.floatingRuleExists(app: draft.app, title: draft.title, floating: [], floatingWindows: floatingWindows)
+        let exists = TilingModel.floatingRuleExists(app: draft.app, title: draft.title, in: floatingWindows)
         HStack(spacing: Metrics.ruleSpacing) {
-            TitleRuleAppMenu(app: draft.app, apps: apps.list) { draft.app = $0 }
+            TitleRuleAppMenu(app: draft.app, apps: apps) { draft.app = $0 }
                 .equatable()
             TextField("Title", text: $draft.title, prompt: Text("Title contains…"))
                 .labelsHidden()
@@ -110,33 +102,19 @@ private struct NewTitleRule: View {
 }
 
 /// The app of the title rule being written: any app, a running one, or any other installed
-/// one (*Other App…*). It shows its choice by name, so an app that quits meanwhile stays
-/// chosen. Built again only when the choice or the apps change (`==`), not on every keystroke
-/// in the title.
+/// one (*Other App…*): `AddAppMenu` with *Any app* first, showing its choice by name, so an
+/// app that quits meanwhile stays chosen. Built again only when the choice changes (`==`), not
+/// on every keystroke in the title; the menu itself follows the running apps.
 private struct TitleRuleAppMenu: View, Equatable {
     let app: String?
-    let apps: [(name: String, bundleID: String)]
+    let apps: RunningApps
     let choose: (String?) -> Void
 
-    static func == (a: Self, b: Self) -> Bool {
-        a.app == b.app && a.apps.map(\.bundleID) == b.apps.map(\.bundleID)
-    }
+    static func == (a: Self, b: Self) -> Bool { a.app == b.app && a.apps === b.apps }
 
     var body: some View {
-        Menu {
-            Button(Wording.anyApp) { choose(nil) }
-            Divider()
-            ForEach(apps, id: \.bundleID) { app in
-                Button(app.name) { choose(app.bundleID) }
-            }
-            Divider()
-            Button(Wording.otherApp) {
-                if let bundleID = SettingsPanels.chooseApp(prompt: "Choose") { choose(bundleID) }
-            }
-        } label: {
-            Text(app.map(AppLauncher.name) ?? Wording.anyApp)
-        }
-        .modifier(BorderedMenu(indicator: .visible))
+        AddAppMenu(apps: apps, title: app.map(AppLauncher.name) ?? Wording.anyApp,
+                   leading: (title: Wording.anyApp, action: { choose(nil) }), prompt: "Choose") { choose($0) }
         .help("The app whose windows the title rule floats")
         .accessibilityLabel("App of the title rule: \(app.map(AppLauncher.name) ?? Wording.anyApp)")
     }

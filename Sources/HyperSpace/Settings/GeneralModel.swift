@@ -26,21 +26,16 @@ final class GeneralModel: ObservableObject {
     @Published private(set) var configLocationError: String?
 
     let actions: Actions
-    private var activation: Any?
+    private var activation: NotificationObserver?
 
     init(actions: Actions) {
         self.actions = actions
         refresh()
         // Back from System Settings: the permission may have just been granted, or Launch at
         // login changed there.
-        activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
-                                                            object: nil, queue: .main) { [weak self] _ in
+        activation = NotificationObserver(NSApplication.didBecomeActiveNotification) { [weak self] _ in
             self?.refresh()
         }
-    }
-
-    deinit {
-        if let activation { NotificationCenter.default.removeObserver(activation) }
     }
 
     /// Everything the page shows from outside the file: on opening and on activation only, since
@@ -119,7 +114,7 @@ final class GeneralModel: ObservableObject {
             switch self {
             case .running: return "Running"
             case .permissionMissing: return Permissions.missingShort
-            case .configProblem: return "Needs attention"
+            case .configProblem: return Wording.needsAttention
             }
         }
     }

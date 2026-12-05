@@ -240,11 +240,14 @@ extension FileBackedModel {
 
     /// A change made on the page: the file comes first when the model's part of it changed (a
     /// reload skipped while editing, or a change the app has not loaded yet), so the save that
-    /// follows writes the file's latest values with the change.
-    func edit(_ change: () -> Void) {
+    /// follows writes the file's latest values with the change. True when it was written (or
+    /// there was nothing to write): the save left no problem.
+    @discardableResult
+    func edit(_ change: () -> Void) -> Bool {
         applyDeferredReload()
         change()
         save()
+        return saveStatus.problem == nil
     }
 
     func stopCapture() {}
@@ -268,24 +271,6 @@ func reusedIDs<Key: Hashable>(for keys: [Key], from old: [(key: Key, id: UUID)])
         available[key] = ids
         return id
     }
-}
-
-/// A row of the Keyboard or Mouse page: recorded in parts, saved once complete.
-protocol RecordedRule: Identifiable where ID == UUID {
-    var id: UUID { get set }
-    /// Every part recorded: only complete rules are in the file.
-    var isComplete: Bool { get }
-    /// What the rule is, to keep its id across reloads.
-    var key: [String] { get }
-}
-
-/// The rules read from the file, with the ids of the same rules shown before (their rows keep
-/// their identity), followed by the rules of `current` being recorded (not in the file yet).
-func reloaded<Rule: RecordedRule>(_ loaded: [Rule], replacing current: [Rule]) -> [Rule] {
-    var loaded = loaded
-    let ids = reusedIDs(for: loaded.map(\.key), from: current.map { ($0.key, $0.id) })
-    for index in loaded.indices { loaded[index].id = ids[index] }
-    return loaded + current.filter { !$0.isComplete && !ids.contains($0.id) }
 }
 
 extension Array where Element: Identifiable {

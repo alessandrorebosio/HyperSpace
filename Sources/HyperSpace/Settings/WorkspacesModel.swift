@@ -11,7 +11,7 @@ final class WorkspacesModel: ObservableObject, TilingPage {
     /// Apps whose windows open in a given workspace.
     @Published private(set) var assignments: [Assignment] = []
     /// A workspace about to be removed, while the page asks to confirm.
-    @Published private(set) var removal: TilingModel.Removal?
+    @Published private(set) var removal: TilingModel.Removal<UUID>?
     /// The connected displays, for the workspaces' display menus: read when the window opens
     /// and when displays change, not on every redraw.
     @Published private(set) var screens = ScreenInfo.current()
@@ -23,21 +23,14 @@ final class WorkspacesModel: ObservableObject, TilingPage {
     /// What is typed in each workspace's name field: one object per row, so a keystroke redraws
     /// that row only, not the page.
     private var nameDrafts: [UUID: NameDraft] = [:]
-    private var observer: NSObjectProtocol?
+    private var observer: NotificationObserver?
 
     init() {
-        observer = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        observer = NotificationObserver(NSApplication.didChangeScreenParametersNotification) { [weak self] _ in
             guard let self else { return }
             assignIfChanged(ScreenInfo.current(), to: &screens)
         }
     }
-
-    deinit {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-    }
-
 
     /// A name is being typed: a reload waits for it.
     var isRenaming: Bool { renameSave.isPending }

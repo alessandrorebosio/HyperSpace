@@ -97,3 +97,16 @@ struct ShortcutCap: View, Equatable {
         }
     }
 }
+
+/// A shortcut alone on its row: its title, then its cap at the row's end, where the last
+/// column of the shortcut grids is, so the caps line up from section to section.
+struct ShortcutRow: View {
+    let title: String
+    let cap: ShortcutCap
+
+    var body: some View {
+        SettingRow(title: title) {
+            cap.equatable()
+        }
+    }
+}

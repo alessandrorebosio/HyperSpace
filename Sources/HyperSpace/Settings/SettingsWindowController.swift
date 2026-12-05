@@ -178,9 +178,9 @@ struct SettingsRoot: View {
             PermissionGate(general: general, needsPermission: page.needsPermission) {
                 switch page {
                 case .keyboard: KeyboardView(model: keyboard)
-                case .mouse: MouseView(model: mouse)
+                case .mouse: MouseView(model: mouse, store: tiling)
                 case .trackpad: TrackpadView(model: trackpad)
-                case .tiling: TilingView(model: tiling.options, status: tiling.saveStatus)
+                case .tiling: TilingView(store: tiling, model: tiling.options)
                 case .workspaces:
                     WorkspacesView(store: tiling, model: tiling.workspaces, capture: tiling.capture,
                                    conflicts: tiling.conflicts, apps: tiling.apps)

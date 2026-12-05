@@ -301,10 +301,28 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
 
     @Test func floatingRuleThatExists() {
         let rule = TilingConfig.floatingRule(app: "com.apple.Notes", title: "Settings")!
-        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: "", floating: ["com.apple.Notes"], floatingWindows: []))
-        #expect(!TilingModel.floatingRuleExists(app: nil, title: "", floating: ["com.apple.Notes"], floatingWindows: []))
-        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " Settings ", floating: [], floatingWindows: [rule]))
-        #expect(!TilingModel.floatingRuleExists(app: nil, title: "Settings", floating: [], floatingWindows: [rule]))
+        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " Settings ", in: [rule]))
+        #expect(!TilingModel.floatingRuleExists(app: nil, title: "Settings", in: [rule]))
+        // No title, no rule: nothing to find.
+        #expect(!TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " ", in: [rule]))
+    }
+
+    /// A scratchpad app with shortcuts asks before it goes; one waiting for its first does not.
+    @Test func scratchpadRemovalLosses() {
+        var pad = TilingModel.ScratchpadApp(bundleID: "com.apple.Notes")
+        #expect(TilingModel.removalLosses(of: pad).isEmpty)
+        pad.toggleKeys = "hyper+n"
+        #expect(TilingModel.removalLosses(of: pad) == ["Its show / hide shortcut " + RemapTarget.label("hyper+n")])
+        pad.tileKeys = "hyper+m"
+        #expect(TilingModel.removalLosses(of: pad).count == 2)
+    }
+
+    /// The display menu's groups start where the options say.
+    @Test func displayGroups() {
+        let options = TilingModel.displayOptions(pin: "", screens: [])
+        let groups = TilingModel.displayGroups(options)
+        #expect(groups.flatMap(\.choices).map(\.value) == options.map(\.value))
+        #expect(groups.count == 1 + options.filter(\.startsGroup).count)
     }
 
     @Test func candidatesLeaveOutTakenApps() {
@@ -418,14 +436,54 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
         let new = Rule(from: "caps_lock", to: "", keyboard: KeyboardTarget.allText)
         let saved = Rule(from: "caps_lock", to: "hyper", keyboard: KeyboardTarget.allText)
         let empty = Rule(from: "", to: "", keyboard: KeyboardTarget.allText)
-        #expect(KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(new.id), rule: new))
+        #expect(KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(new.id), rule: new))
         // A remap that has a target is being edited: Esc is recorded, as it always was.
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(saved.id), rule: saved))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(saved.id), rule: saved))
         // As the key to remap, Esc is recorded too.
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .from(empty.id), rule: empty))
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: .shift, field: .to(new.id), rule: new))
-        #expect(!KeyboardModel.escapeCancels(key: "a", modifiers: [], field: .to(new.id), rule: new))
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(new.id), rule: nil))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .first(empty.id), rule: empty))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: .shift, field: .second(new.id), rule: new))
+        #expect(!KeyboardModel.escapeCancels(key: "a", modifiers: [], field: .second(new.id), rule: new))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(new.id), rule: nil))
+    }
+
+    private func code(_ name: String) -> UInt16 { KeyCodes.lookup(name)!.keyCode! }
+
+    /// One modifier key pressed and released alone: that physical key.
+    @Test func aLoneModifierKeyIsThatKey() {
+        var chord = ModifierChord()
+        #expect(chord.press(keyCode: code("right_option"), held: .alt) == Modifiers.alt.symbols)
+        #expect(chord.release(held: []) == "right_option")
+    }
+
+    /// Several held together, then released: the modifiers held at the peak, whatever the order.
+    @Test func modifiersTogetherAreModifiersOnly() {
+        var chord = ModifierChord()
+        _ = chord.press(keyCode: code("left_control"), held: .ctrl)
+        _ = chord.press(keyCode: code("left_option"), held: [.ctrl, .alt])
+        #expect(chord.press(keyCode: code("left_shift"), held: [.ctrl, .alt, .shift]) == ([.ctrl, .alt, .shift] as Modifiers).symbols)
+        // Still some held: nothing yet.
+        #expect(chord.release(held: [.ctrl, .alt]) == nil)
+        #expect(chord.release(held: .ctrl) == nil)
+        #expect(chord.release(held: []) == ([.ctrl, .alt, .shift] as Modifiers).text(key: nil))
+        #expect(chord.peak == [.ctrl, .alt, .shift])
+    }
+
+    /// The same key pressed twice is not a lone key any more; nothing pressed, nothing recorded.
+    @Test func aSecondPressIsNotALoneKey() {
+        var chord = ModifierChord()
+        #expect(chord.release(held: []) == nil)
+        _ = chord.press(keyCode: code("left_command"), held: .cmd)
+        #expect(chord.release(held: .cmd) == nil)
+        _ = chord.press(keyCode: code("left_command"), held: .cmd)
+        #expect(chord.release(held: []) == Modifiers.cmd.text(key: nil))
+    }
+
+    /// The rules of both pages go on to their second part once the first is recorded.
+    @Test func rulesKnowTheirSecondPart() {
+        #expect(!KeyboardModel.Rule().hasSecondPart && !MouseModel.Rule().hasSecondPart)
+        #expect(KeyboardModel.Rule(from: "a", to: "b", keyboard: KeyboardTarget.allText).hasSecondPart)
+        #expect(MouseModel.Rule(button: 3, modifiers: [], action: "none").hasSecondPart)
+        #expect(RulePart.second(UUID()) != RulePart.first(UUID()))
     }
 }
 

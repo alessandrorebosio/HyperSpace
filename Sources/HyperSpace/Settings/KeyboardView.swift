@@ -5,19 +5,14 @@ struct KeyboardView: View {
     @ObservedObject var model: KeyboardModel
 
     var body: some View {
-        Form {
-            PageHero(page: .keyboard)
-            PermissionNotice(detail: "Remapping one key to another already works. Combinations (the hyper key, ⌃⌥⇧…) and the keyboard lock need HyperSpace to be allowed in \(Wording.accessibilityPane).")
-            SaveErrorNotice(status: model.saveStatus)
-
+        SettingsPage(page: .keyboard, status: model.saveStatus,
+                     permissionDetail: "Remapping one key to another already works. Combinations (the hyper key, ⌃⌥⇧…) and the keyboard lock need HyperSpace to be allowed in \(Wording.accessibilityPane).") {
             Section {
                 KeyboardLockRow(model: model, countdown: model.unlockCountdown)
                 SettingRow(title: "Unlock automatically", detail: "When nobody unlocks it with the mouse first.") {
-                    Picker("Unlock automatically", selection: Binding(get: { model.lockMinutes }, set: { model.setLockMinutes($0) })) {
-                        ForEach(KeyboardLock.choices, id: \.self) { Text(KeyboardLock.label(minutes: $0)).tag($0) }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
+                    SettingPicker("Unlock automatically", selection: model.lockMinutes,
+                                  choices: KeyboardLock.choices.map { PickerChoice(label: KeyboardLock.label(minutes: $0), value: $0) },
+                                  set: model.setLockMinutes)
                 }
                 .disabled(model.isKeyboardLocked)
             } header: {
@@ -42,7 +37,6 @@ struct KeyboardView: View {
                 SectionFooter("Click a key cap and press the key: a new remap then goes on to what it becomes. For a combination, hold the keys together and release them. Every key is recorded, Esc too: click the cap again to cancel. Only while a new remap waits for what it becomes does Esc cancel it (Escape is in the ▾ menu).")
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -104,13 +98,13 @@ private struct RuleRow: View {
     private var keys: some View {
         HStack(spacing: Metrics.ruleSpacing) {
             KeyCap(label: "Key to remap", text: sourceText, minWidth: Metrics.keyCapWidth, placeholder: rule.from.isEmpty,
-                   active: capture.field == .from(rule.id)) {
-                model.toggleCapture(.from(rule.id))
+                   active: capture.field == .first(rule.id)) {
+                model.toggleCapture(.first(rule.id))
             }
             RuleArrow()
             KeyCap(label: "\(name) becomes", text: targetText, minWidth: Metrics.keyCapWidth, placeholder: rule.to.isEmpty,
-                   active: capture.field == .to(rule.id)) {
-                model.toggleCapture(.to(rule.id))
+                   active: capture.field == .second(rule.id)) {
+                model.toggleCapture(.second(rule.id))
             }
             GroupedChoiceMenu(id: rule.id, help: "Choose from all keys", label: "Choose what \(name) becomes", groups: Self.keyGroups) { model.setTarget($0, for: rule.id) }
                 .equatable()
@@ -118,13 +112,10 @@ private struct RuleRow: View {
     }
 
     private var keyboardPicker: some View {
-        Picker("Keyboards for the remap of \(name)", selection: Binding(get: { rule.keyboard }, set: { model.setKeyboard($0, for: rule.id) })) {
-            ForEach(keyboards, id: \.self) { option in
-                Text(KeyboardModel.keyboardLabel(option)).tag(option)
-            }
+        SettingPicker("Keyboards for the remap of \(name)", selection: rule.keyboard,
+                      choices: keyboards.map { PickerChoice(label: KeyboardModel.keyboardLabel($0), value: $0) }) {
+            model.setKeyboard($0, for: rule.id)
         }
-        .labelsHidden()
-        .fixedSize()
         .help("Which keyboards this remap applies to")
     }
 
@@ -138,12 +129,12 @@ private struct RuleRow: View {
     }
 
     private var sourceText: String {
-        if capture.field == .from(rule.id) { return "Press a key…" }
+        if capture.field == .first(rule.id) { return Wording.pressKey }
         return rule.from.isEmpty ? "Key" : KeyInfo.label(for: rule.from)
     }
 
     private var targetText: String {
-        if capture.field == .to(rule.id) {
+        if capture.field == .second(rule.id) {
             return capture.preview.isEmpty ? Wording.pressKeys : "\(capture.preview) …"
         }
         return rule.to.isEmpty ? "Becomes" : RemapTarget.label(rule.to)

@@ -3,8 +3,8 @@ import Combine
 
 /// State of the Keyboard page: the key remaps and the keyboard lock. Every remap change is
 /// written to the config file at once; the config watcher then applies it to the keyboards.
-final class KeyboardModel: ObservableObject, FileBackedModel {
-    struct Rule: RecordedRule, Equatable {
+final class KeyboardModel: ObservableObject, RuleListModel {
+    struct Rule: RecordedRule {
         var id = UUID()
         var from: String
         var to: String
@@ -14,24 +14,39 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         /// ("Built-in", "ALL", ""): written back as it was until the keyboard is chosen here.
         var keyboardText: String?
 
+        init(from: String, to: String, keyboard: String, keyboardText: String? = nil) {
+            self.from = from
+            self.to = to
+            self.keyboard = keyboard
+            self.keyboardText = keyboardText
+        }
+
+        init() {
+            self.init(from: "", to: "", keyboard: KeyboardTarget.allText)
+        }
+
         var isComplete: Bool { !from.isEmpty && !to.isEmpty }
+        var hasSecondPart: Bool { !to.isEmpty }
 
         /// What the rule is, to keep its id across reloads.
         var key: [String] { [from, to, keyboard] }
-    }
 
-    enum Field: Equatable {
-        case from(UUID)
-        case to(UUID)
+        /// The same key on the same keyboards. Keys compare by meaning, as the config reads
+        /// them ("esc" is "escape"); a name it does not know compares as text.
+        func sameTrigger(as other: Rule) -> Bool {
+            keyboard == other.keyboard && source == other.source
+        }
 
-        var ruleID: UUID {
-            switch self {
-            case .from(let id), .to(let id): return id
-            }
+        private var source: String {
+            KeyCodes.lookup(from).map { String($0.hidUsage) } ?? from
         }
     }
 
-    @Published private(set) var rules: [Rule] = []
+    /// `.first`: the key to remap; `.second`: what it becomes.
+    typealias Field = RulePart
+
+    /// Set through `RuleListModel` and `load` only.
+    @Published var rules: [Rule] = []
     @Published private(set) var keyboards: [KeyboardRemapper.Keyboard] = []
     /// The cap being recorded and, for a target, the modifiers held so far ("⌃⌥⇧…"): its own
     /// object, so a key press while recording redraws the rows, not the page.
@@ -46,19 +61,17 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     private let remapper: KeyboardRemapper
     private let eventTap: EventTap
-    private var lockObservers: [NSObjectProtocol] = []
+    private var lockObservers: [NotificationObserver] = []
     /// The remaps and the hyper key (the bindings belong to the Shortcuts page), and the remaps
     /// as loaded, in the file's form: the list is written only once it differs.
     var sync = FileSync<[[String: Any]]>(SyncedSlice { root in
         ConfigWriter.section("keyboard", of: root).filter { $0.key != "bindings" }
     })
-    /// Remaps of the file the page cannot show (a key or target missing, written by hand):
-    /// written back as they are, after the others, not dropped by the next change.
-    private var unshownRemaps: [[String: Any]] = []
-    // Target capture: the most modifiers held at once, and the physical key when only one was pressed.
-    private var peakModifiers: Modifiers = []
-    private var modifierPresses = 0
-    private var soleModifierKey: UInt16?
+    /// Remaps of the file the page cannot show (a key or target missing, written by hand).
+    var unshownEntries: [[String: Any]] = []
+    static let duplicateWarning = "Another remap uses the same key on the same keyboards"
+    /// A target being recorded from modifier keys.
+    private var chord = ModifierChord()
 
     /// `config`: the file as `ConfigWriter.readIfValid()` returns it.
     init(remapper: KeyboardRemapper, eventTap: EventTap, config: [String: Any]) {
@@ -67,18 +80,14 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         capture = FieldCapture(recorder: ShortcutRecorder(eventTap: eventTap, remapper: remapper))
         // Also locked and unlocked from the menu bar, and unlocked by the timer.
         lockObservers = [EventTap.keyboardLockDidChange, EventTap.tapAvailabilityDidChange].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: eventTap, queue: .main) { [weak self] _ in
+            NotificationObserver(name, object: eventTap) { [weak self] _ in
                 self?.syncLock()
             }
         }
         syncLock()
         // A capture that ends with nothing recorded: a rule left incomplete goes (it was never
         // saved), except the one whose other key is recorded next.
-        capture.onEnd = { [weak self] next in
-            guard let self else { return }
-            rules.removeAll { !$0.isComplete && $0.id != next?.ruleID }
-            applyDeferredReload()
-        }
+        capture.onEnd = { [weak self] next in self?.captureEnded(next: next) }
         load(config)
         refreshKeyboards()
         remapper.onKeyboardsChanged = { [weak self] in self?.refreshKeyboards() }
@@ -88,10 +97,6 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     func close() {
         stopCapture()
         remapper.onKeyboardsChanged = nil
-    }
-
-    deinit {
-        lockObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     func setLockMinutes(_ minutes: Int) {
@@ -114,22 +119,9 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     // MARK: - Editing
 
-    /// A new rule records its key, then what it becomes.
-    func addRule() {
-        let rule = Rule(from: "", to: "", keyboard: KeyboardTarget.allText)
-        rules.append(rule)
-        startCapture(.from(rule.id))
-    }
-
-    func remove(_ id: UUID) {
-        if capturing?.ruleID == id { capture.end() }
-        edit { rules.removeAll { $0.id == id } }
-    }
-
     /// A target picked from the menu: it ends the recording of that target.
     func setTarget(_ name: String, for id: UUID) {
-        if capturing == .to(id) { capture.end() }
-        edit { rules.update(id: id) { $0.to = name } }
+        setSecondPart(of: id) { $0.to = name }
     }
 
     func setKeyboard(_ keyboard: String, for id: UUID) {
@@ -165,23 +157,6 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         }
     }
 
-    /// Explains why a rule will not do what it seems to, if anything.
-    func warning(for rule: Rule) -> String? {
-        Self.isDuplicate(rule, in: rules) ? "Another remap uses the same key on the same keyboards" : nil
-    }
-
-    /// Whether another complete rule remaps the same key on the same keyboards as `rule`. Keys
-    /// compare by meaning, as the config reads them ("esc" is "escape"); a name it does not
-    /// know compares as text.
-    static func isDuplicate(_ rule: Rule, in rules: [Rule]) -> Bool {
-        func source(_ rule: Rule) -> String {
-            KeyCodes.lookup(rule.from).map { String($0.hidUsage) } ?? rule.from
-        }
-        guard rule.isComplete else { return false }
-        let key = source(rule)
-        return rules.contains { $0.id != rule.id && $0.isComplete && $0.keyboard == rule.keyboard && source($0) == key }
-    }
-
     // MARK: - Key capture
 
     /// Listens for keys. Remapping is suspended meanwhile so the physical keys are
@@ -197,13 +172,11 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     /// (`escapeCancels`), as on the other pages, and the remap goes.
     func startCapture(_ field: Field) {
         capture.begin(field)
-        peakModifiers = []
-        modifierPresses = 0
-        soleModifierKey = nil
+        chord = ModifierChord()
         // A bound shortcut is recorded, not run.
         capture.recorder.start([.keyDown, .flagsChanged], pausing: [.remaps, .keyBindings]) { [weak self] event in
             guard let self else { return false }
-            if case .to = capturing {
+            if case .second = capturing {
                 captureTarget(event)
             } else {
                 captureSource(event)
@@ -216,7 +189,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     /// remap that has none yet. Such a remap is new, and "X → Escape" saved and applied at once
     /// is rarely what a press of Esc there means; Escape as a target is in the ▾ menu.
     static func escapeCancels(key: String, modifiers: Modifiers, field: Field, rule: Rule?) -> Bool {
-        guard case .to = field, let rule else { return false }
+        guard case .second = field, let rule else { return false }
         return key == "escape" && modifiers.isEmpty && rule.to.isEmpty
     }
 
@@ -242,32 +215,17 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         guard Modifiers.modifierKey(name) != nil else { return finishCapture(name) }
 
         if Self.isPress(event) {
-            modifierPresses += 1
-            soleModifierKey = modifierPresses == 1 ? event.keyCode : nil
-            peakModifiers.formUnion(held)
-            capture.preview = peakModifiers.symbols
-            return
-        }
-        guard held.isEmpty, !peakModifiers.isEmpty else { return }
-        if let sole = soleModifierKey, let single = KeyCodes.name(forKeyCode: sole) {
-            finishCapture(single)
-        } else {
-            finishCapture(peakModifiers.text(key: nil))
+            capture.preview = chord.press(keyCode: event.keyCode, held: held)
+        } else if let target = chord.release(held: held) {
+            finishCapture(target)
         }
     }
 
+    /// The key recorded goes into the part being recorded; a new rule goes straight on to
+    /// what its key becomes.
     private func finishCapture(_ name: String) {
-        guard let field = capturing else { return }
-        capture.end()
-        edit {
-            switch field {
-            case .from(let id): rules.update(id: id) { $0.from = name }
-            case .to(let id): rules.update(id: id) { $0.to = name }
-            }
-        }
-        // A new rule goes straight on to what its key becomes.
-        if case .from(let id) = field, rules.first(where: { $0.id == id })?.to.isEmpty == true {
-            startCapture(.to(id))
+        finishCapture { rule, part in
+            if case .first = part { rule.from = name } else { rule.to = name }
         }
     }
 
@@ -284,21 +242,16 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     func load(_ config: [String: Any]) {
         let keyboard = ConfigWriter.section("keyboard", of: config)
-        let entries = keyboard["remap"] as? [[String: Any]] ?? []
-        let shown = { (entry: [String: Any]) in
-            !((entry["from"] as? String) ?? "").isEmpty && !((entry["to"] as? String) ?? "").isEmpty
+        loadRules(keyboard["remap"] as? [[String: Any]] ?? [], shows: { hasText($0, "from") && hasText($0, "to") }) { entries in
+            let remaps = entries.map {
+                RawConfig.Remap(from: $0["from"] as? String ?? "", to: $0["to"] as? String ?? "", keyboard: $0["keyboard"] as? String)
+            }
+            // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
+            return RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
+                let option = Self.keyboardOption($0.keyboard)
+                return Rule(from: $0.from, to: $0.to, keyboard: option, keyboardText: $0.keyboard == option ? nil : $0.keyboard)
+            }
         }
-        unshownRemaps = entries.filter { !shown($0) }
-        let remaps = entries.filter(shown).map {
-            RawConfig.Remap(from: $0["from"] as? String ?? "", to: $0["to"] as? String ?? "", keyboard: $0["keyboard"] as? String)
-        }
-        // The editor shows the hyper key as an ordinary remap to "hyper"; it is saved that way too.
-        let loaded = RawConfig.Remap.withHyperKey(remaps, hyperKey: keyboard["hyperKey"] as? String).map {
-            let option = Self.keyboardOption($0.keyboard)
-            return Rule(from: $0.from, to: $0.to, keyboard: option, keyboardText: $0.keyboard == option ? nil : $0.keyboard)
-        }
-        // A rule being recorded is not in the file yet: it stays.
-        assignIfChanged(reloaded(loaded, replacing: rules), to: &rules)
         sync.didLoad(config, remapEntries)
     }
 
@@ -308,7 +261,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
 
     /// The complete remaps as the file holds them, then those the page does not show.
     private var remapEntries: [[String: Any]] {
-        rules.filter(\.isComplete).map { rule -> [String: Any] in
+        ruleEntries { rule in
             var entry: [String: Any] = ["from": rule.from, "to": rule.to]
             if let text = rule.keyboardText {
                 entry["keyboard"] = text
@@ -316,7 +269,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
                 entry["keyboard"] = rule.keyboard
             }
             return entry
-        } + unshownRemaps
+        }
     }
 
     /// Writes the remaps once they differ from the ones loaded (the hyper key then becomes the
@@ -334,7 +287,33 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
     }
 }
 
-extension KeyboardModel: CaptureModel {}
+/// A remap's target recorded from modifier keys alone: hold them together and release them.
+/// The target is the modifiers held at the peak ("ctrl+alt+shift"), or, when a single modifier
+/// key was pressed, that physical key ("right_option"). A pure value: the model hands it the
+/// presses and releases of the modifier keys.
+struct ModifierChord: Equatable {
+    /// The most modifiers held at once.
+    private(set) var peak: Modifiers = []
+    private var presses = 0
+    /// The key pressed, while it is the only one.
+    private var soleKey: UInt16?
+
+    /// The modifier key `keyCode` is pressed, `held` being down now: what the cap shows so far ("⌃⌥⇧").
+    mutating func press(keyCode: UInt16, held: Modifiers) -> String {
+        presses += 1
+        soleKey = presses == 1 ? keyCode : nil
+        peak.formUnion(held)
+        return peak.symbols
+    }
+
+    /// A modifier key is released, `held` being still down: the target once every key is up,
+    /// nil while some are held (or none was pressed).
+    func release(held: Modifiers) -> String? {
+        guard held.isEmpty, !peak.isEmpty else { return nil }
+        if let soleKey, let single = KeyCodes.name(forKeyCode: soleKey) { return single }
+        return peak.text(key: nil)
+    }
+}
 
 /// The time left until a locked keyboard unlocks by itself ("2:41"), refreshed every second.
 final class UnlockCountdown: ObservableObject {

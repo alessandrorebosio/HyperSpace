@@ -9,7 +9,20 @@ enum Wording {
     static let otherApp = "Other App…"
     /// A key cap that is recording.
     static let pressKeys = "Press keys…"
+    /// A key cap recording a single key (the key a remap takes).
+    static let pressKey = "Press a key…"
     static let anyApp = "Any app"
+    /// No action: a trackpad edge or corner that does nothing.
+    static let nothing = "Nothing"
+    /// The app's state when the config has an error: the sidebar, General, the menu bar.
+    static let needsAttention = "Needs attention"
+    static let copyDebugInfo = "Copy Debug Info"
+    /// The menu bar icon's tooltip while tiling is off ("HyperSpace — tiling is off").
+    static let tilingIsOff = "tiling is off"
+    /// The `dpi next` / `dpi previous` actions: the Mouse page's shortcuts and the ready-made
+    /// actions of the buttons and corners.
+    static let nextDPIPreset = "Next DPI Preset"
+    static let previousDPIPreset = "Previous DPI Preset"
     static let lockKeyboard = "Lock Keyboard"
     static let unlockKeyboard = "Unlock Keyboard"
     static let settings = "Settings…"
