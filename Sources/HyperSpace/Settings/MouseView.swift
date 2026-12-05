@@ -24,8 +24,10 @@ struct MouseView: View {
                     if model.dpiPresets.isEmpty {
                         EmptyRow(symbol: "dial.low", text: "No presets: the mouse keeps its own DPI")
                     }
-                    ForEach(Array(model.dpiPresets.enumerated()), id: \.offset) { index, value in
-                        DPIPresetRow(model: model, index: index, value: value, active: index == model.activeDPIPreset)
+                    // Ids of their own: the mice share the section, and the same ids would mix the rows up.
+                    ForEach(model.dpiPresets.indices.map(DPIRowID.preset), id: \.self) { id in
+                        DPIPresetRow(model: model, index: id.index, value: model.dpiPresets[id.index],
+                                     active: id.index == model.activeDPIPreset)
                     }
                 }
             } header: {
@@ -127,6 +129,19 @@ extension MouseModel {
     }
 }
 
+/// The rows of the DPI section, the mice's and the presets': ids that never collide (plain
+/// indexes would, and SwiftUI would then draw one row for another).
+private enum DPIRowID: Hashable {
+    case mouse(Int)
+    case preset(Int)
+
+    var index: Int {
+        switch self {
+        case .mouse(let index), .preset(let index): return index
+        }
+    }
+}
+
 /// The mice the presets apply to, or that there is none.
 private struct DPIDevicesRow: View {
     let mice: [MouseDPI.Mouse]
@@ -135,7 +150,8 @@ private struct DPIDevicesRow: View {
         if mice.isEmpty {
             EmptyRow(symbol: "computermouse", text: "No Logitech mouse found")
         } else {
-            ForEach(Array(mice.enumerated()), id: \.offset) { _, mouse in
+            ForEach(mice.indices.map(DPIRowID.mouse), id: \.self) { id in
+                let mouse = mice[id.index]
                 SettingRow(title: mouse.name, detail: mouse.range.summary) {
                     Image(systemName: "computermouse").foregroundStyle(.secondary)
                 }
