@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         remapper.reset()
+        MouseDPI.shared.releaseButtons()
         madeEdgeSliders?.stop()
         windowManager.saveState()
         windowManager.restoreHiddenWindows()

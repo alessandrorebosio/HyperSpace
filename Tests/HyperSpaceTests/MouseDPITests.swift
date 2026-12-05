@@ -32,6 +32,23 @@ import Testing
         #expect(HIDPP.connection(in: [0x10, 0xFF, 0x41, 0x10, 0x01]) == nil)
     }
 
+    @Test func theDPIButton() {
+        // getCidInfo of the Lift's DPI button: cid 0x00FD, task 0x00D2, flags 0x31 (divertable).
+        let control = HIDPP.control(in: [0x00, 0xFD, 0x00, 0xD2, 0x31, 0, 3])
+        #expect(control?.id == HIDPP.dpiSwitchControl)
+        #expect((control?.flags ?? 0) & HIDPP.divertableFlag != 0)
+        #expect(HIDPP.reporting(control: 0xFD, divert: true) == [0x00, 0xFD, 0x03])
+        #expect(HIDPP.reporting(control: 0xFD, divert: false) == [0x00, 0xFD, 0x02])
+        // A diverted-buttons event of feature 9: the button held, then released.
+        var event: [UInt8] = [0x11, 2, 9, 0x00, 0x00, 0xFD] + [UInt8](repeating: 0, count: 14)
+        #expect(HIDPP.heldControls(in: event, featureIndex: 9) == [0xFD])
+        event[5] = 0
+        #expect(HIDPP.heldControls(in: event, featureIndex: 9) == [])
+        // A reply of ours (software id set), or another feature: not an event.
+        #expect(HIDPP.heldControls(in: [0x11, 2, 9, 0x3B] + [UInt8](repeating: 0, count: 16), featureIndex: 9) == nil)
+        #expect(HIDPP.heldControls(in: [0x11, 2, 8, 0x00] + [UInt8](repeating: 0, count: 16), featureIndex: 9) == nil)
+    }
+
     @Test func aRangeWithAStepIsParsed() throws {
         // The Logitech Lift: 400 to 4000 in steps of 100 (sensor 0, then 0x0190 0xE064 0x0FA0 0).
         let range = try #require(DPIRange(listReply: [0, 0x01, 0x90, 0xE0, 0x64, 0x0F, 0xA0, 0, 0]))

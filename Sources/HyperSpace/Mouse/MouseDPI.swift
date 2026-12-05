@@ -66,6 +66,9 @@ final class MouseDPI {
         let sensors: Int
         let name: String
         let range: DPIRange
+        /// The index of its reprogrammable controls feature, when it has a DPI button that
+        /// can be diverted: with presets, the button moves to the next one.
+        let buttonFeature: UInt8?
     }
     private var targets: [Target] = []
     /// The DPI to set: nil while stopped. Work queue only.
@@ -84,6 +87,16 @@ final class MouseDPI {
         }
     }
     private let pending = OSAllocatedUnfairLock<Pending?>(initialState: nil)
+
+    /// A mouse whose DPI button is diverted to us, as its events name it.
+    private struct ButtonSource: Hashable {
+        let device: ObjectIdentifier
+        let index: UInt8
+        let feature: UInt8
+    }
+    /// The diverted DPI buttons, and whether each is held: written on the work queue, read
+    /// by the reports queue.
+    private let buttons = OSAllocatedUnfairLock<[ButtonSource: Bool]>(initialState: [:])
 
     private init() {}
 
@@ -122,13 +135,30 @@ final class MouseDPI {
         return "Mouse DPI: \(presets[active]) (preset \(active + 1) of \(presets.count)); \(found)"
     }
 
+    /// On quit: the DPI buttons go back to the mice, which would otherwise ignore them until
+    /// they reconnect. Waits for it (a second or so at most per mouse).
+    func releaseButtons() {
+        work.sync { [self] in
+            guard wanted != nil else { return }
+            targets.forEach { divert($0, false) }
+        }
+    }
+
     /// The active preset goes to every mouse found; none (no presets) leaves them alone.
     private func push() {
         let dpi = presets.isEmpty ? nil : presets[active]
         work.async { [self] in
+            let was = wanted
             wanted = dpi
-            guard let dpi else { return }
-            for target in targets { set(target, dpi) }
+            guard let dpi else {
+                // No presets: the DPI button goes back to the mouse.
+                if was != nil { targets.forEach { divert($0, false) } }
+                return
+            }
+            for target in targets {
+                if was == nil { divert(target, true) }
+                set(target, dpi)
+            }
         }
     }
 
@@ -168,7 +198,10 @@ final class MouseDPI {
             guard let self else { return }
             work.asyncAfter(deadline: .now() + Self.wakeSettle) {
                 guard let dpi = self.wanted else { return }
-                for target in self.targets { self.set(target, dpi) }
+                for target in self.targets {
+                    self.divert(target, true)
+                    self.set(target, dpi)
+                }
             }
         }
     }
@@ -188,6 +221,7 @@ final class MouseDPI {
     private func removed(_ device: IOHIDDevice) {
         work.async { [self] in
             targets.removeAll { CFEqual($0.device, device) }
+            buttons.withLock { $0 = $0.filter { $0.key.device != ObjectIdentifier(device) } }
             publish()
         }
     }
@@ -199,6 +233,17 @@ final class MouseDPI {
             waiting.reply = reply
             pending = nil
             waiting.done.signal()
+        }
+        // The diverted DPI button: pressed (not held from before) moves to the next preset.
+        if report.count > 3, report[0] == HIDPP.longReportID {
+            let source = ButtonSource(device: ObjectIdentifier(device), index: report[1], feature: report[2])
+            let pressed: Bool? = buttons.withLock { buttons in
+                guard let held = buttons[source], let controls = HIDPP.heldControls(in: report, featureIndex: source.feature) else { return nil }
+                let down = controls.contains(HIDPP.dpiSwitchControl)
+                buttons[source] = down
+                return down && !held
+            }
+            if pressed == true { DispatchQueue.main.async { [self] in perform(.next) } }
         }
         // A mouse that connected (woke up, switched on) gets the DPI again, once its link settled.
         if let notice = HIDPP.connection(in: report), notice.linked {
@@ -222,12 +267,46 @@ final class MouseDPI {
               let range = DPIRange(listReply: list) else { return }
         let location = IOHIDDeviceGetProperty(device, kIOHIDLocationIDKey as CFString) as? Int ?? 0
         let target = Target(device: device, location: location, index: index, feature: feature,
-                            sensors: max(Int(count.first ?? 1), 1), name: name(of: device, index: index), range: range)
+                            sensors: max(Int(count.first ?? 1), 1), name: name(of: device, index: index), range: range,
+                            buttonFeature: dpiButtonFeature(of: device, index: index))
         // One per mouse: a receiver may show as more than one HID device.
         targets.removeAll { CFEqual($0.device, device) && $0.index == index || $0.location == location && location != 0 && $0.index == index }
         targets.append(target)
         publish()
-        if let dpi = wanted { set(target, dpi) }
+        if let dpi = wanted {
+            divert(target, true)
+            set(target, dpi)
+        }
+    }
+
+    /// The index of the reprogrammable controls feature, when the mouse has a DPI button that
+    /// can be diverted.
+    private func dpiButtonFeature(of device: IOHIDDevice, index: UInt8) -> UInt8? {
+        guard case .ok(let found)? = send(device, index, 0, function: 0, HIDPP.uint16(Int(HIDPP.Feature.reprogControls.rawValue))),
+              let feature = found.first, feature != 0,
+              case .ok(let count)? = send(device, index, feature, function: 0), let controls = count.first else { return nil }
+        for control in 0..<controls {
+            guard case .ok(let info)? = send(device, index, feature, function: 1, [control]),
+                  let (id, flags) = HIDPP.control(in: info) else { continue }
+            if id == HIDPP.dpiSwitchControl { return flags & HIDPP.divertableFlag != 0 ? feature : nil }
+        }
+        return nil
+    }
+
+    /// Sends the DPI button's presses to us (`on`), or gives it back to the mouse. Not kept by
+    /// the mouse: done again whenever it gets the DPI after connecting.
+    private func divert(_ target: Target, _ on: Bool) {
+        guard let feature = target.buttonFeature else { return }
+        let source = ButtonSource(device: ObjectIdentifier(target.device), index: target.index, feature: feature)
+        let reply = send(target.device, target.index, feature, function: 3, HIDPP.reporting(control: HIDPP.dpiSwitchControl, divert: on))
+        guard case .ok? = reply else {
+            log.info("mouse DPI: \(target.name, privacy: .public) kept its DPI button (\(String(describing: reply), privacy: .public))")
+            return
+        }
+        buttons.withLock { buttons in
+            if on { buttons[source] = buttons[source] ?? false } else { buttons[source] = nil }
+        }
+        log.info("mouse DPI: \(target.name, privacy: .public) DPI button \(on ? "switches the presets" : "back to the mouse", privacy: .public)")
     }
 
     private func set(_ target: Target, _ dpi: Int) {

@@ -22,6 +22,33 @@ enum HIDPP {
         case root = 0x0000
         case deviceName = 0x0005
         case adjustableDPI = 0x2201
+        /// Reprogrammable controls v4: which buttons the mouse has, and diverting them.
+        case reprogControls = 0x1B04
+    }
+
+    /// The control id of the DPI button (on the Lift, the one under the wheel), which the
+    /// mouse handles itself (cycling its own DPI levels) unless diverted to the host.
+    static let dpiSwitchControl = 0x00FD
+    /// A control's flag: it can be diverted (its presses sent to the host instead).
+    static let divertableFlag: UInt8 = 0x20
+
+    /// A control from `getCidInfo`'s reply: its id and flags.
+    static func control(in reply: [UInt8]) -> (id: Int, flags: UInt8)? {
+        guard let id = uint16(reply, at: 0), reply.count > 4 else { return nil }
+        return (id, reply[4])
+    }
+
+    /// `setCidReporting`'s parameters: diverted (its presses come to us), or back to the
+    /// mouse. The flags byte sets "divert" (bit 0) with its "valid" bit (bit 1).
+    static func reporting(control: Int, divert: Bool) -> [UInt8] {
+        uint16(control) + [divert ? 0x03 : 0x02]
+    }
+
+    /// The controls held down, from a diverted-buttons event of the feature at
+    /// `featureIndex`: function 0 with software id 0 (an event, not a reply), up to four ids.
+    static func heldControls(in report: [UInt8], featureIndex: UInt8) -> [Int]? {
+        guard report.count >= 12, report[0] == longReportID, report[2] == featureIndex, report[3] == 0x00 else { return nil }
+        return stride(from: 4, to: 12, by: 2).compactMap { uint16(report, at: $0) }.filter { $0 != 0 }
     }
 
     /// Error codes worth telling apart.
