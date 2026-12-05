@@ -51,3 +51,19 @@ import Testing
         #expect(battery(5, flags: 2)?.isLow == false)
     }
 }
+
+@Suite struct OutputTailTests {
+    @Test func keepsOnlyTheEnd() {
+        let tail = OutputTail()
+        tail.append(Data(String(repeating: "a", count: OutputTail.limit).utf8))
+        tail.append(Data("\nsh: nope: command not found\n".utf8))
+        #expect(tail.text.hasSuffix("a | sh: nope: command not found"))
+        #expect(tail.text.filter { $0 == "a" }.count < OutputTail.limit)
+    }
+
+    @Test func nothingWrittenIsEmpty() {
+        let tail = OutputTail()
+        tail.append(Data())
+        #expect(tail.text.isEmpty)
+    }
+}

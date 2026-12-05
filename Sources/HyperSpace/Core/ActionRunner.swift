@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// Executes actions on the main thread.
 final class ActionRunner {
@@ -55,15 +56,60 @@ final class ActionRunner {
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", command]
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
+        // The end of stderr is kept, to say why a command failed: it runs with no terminal.
+        let stderr = Pipe()
+        let tail = OutputTail()
+        let readToEnd = DispatchSemaphore(value: 0)
+        process.standardError = stderr
+        // Read as it comes, on no thread of ours: a command writing more than the pipe holds
+        // would otherwise block.
+        stderr.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            guard data.isEmpty else { return tail.append(data) }
+            handle.readabilityHandler = nil
+            readToEnd.signal()
+        }
         process.terminationHandler = { [weak self] finished in
+            if finished.terminationReason != .exit || finished.terminationStatus != 0 {
+                // The last words may still be in the pipe. Not waited for long: a background
+                // job of the command can hold stderr open after it ends.
+                _ = readToEnd.wait(timeout: .now() + 0.2)
+                let how = finished.terminationReason == .exit ? "exit status" : "signal"
+                let said = tail.text
+                log.error("shell '\(command, privacy: .public)': \(how, privacy: .public) \(finished.terminationStatus)\(said.isEmpty ? "" : ": " + said, privacy: .public)")
+            }
             DispatchQueue.main.async { self?.children.remove(finished) }
         }
         do {
             try process.run()
             children.insert(process)
         } catch {
+            stderr.fileHandleForReading.readabilityHandler = nil
             log.error("shell failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+}
+
+/// The last bytes a command wrote, bounded: a chatty command cannot grow it. Appended to on
+/// the pipe's reading queue, read on the termination handler's.
+final class OutputTail {
+    static let limit = 1024
+    private let bytes = OSAllocatedUnfairLock(initialState: Data())
+
+    func append(_ data: Data) {
+        guard !data.isEmpty else { return }
+        bytes.withLock { $0 = Self.tail(of: $0 + data) }
+    }
+
+    /// The text kept, trimmed, on one line.
+    var text: String {
+        let data = bytes.withLock { $0 }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " | ")
+    }
+
+    /// The last `limit` bytes of `data`.
+    static func tail(of data: Data) -> Data {
+        data.count > limit ? Data(data.suffix(limit)) : data
     }
 }
