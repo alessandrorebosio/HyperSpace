@@ -66,7 +66,7 @@ Details in [Scratchpad](08-scratchpad.md).
 | `system` | `mission_control` \| `app_windows` \| `show_desktop` | Mission Control, app windows, show desktop, via `CoreDockSendNotification` (works even when the system shortcuts are disabled or changed). |
 | `media` | `play_pause` \| `next` \| `previous` \| `volume_up` \| `volume_down` \| `mute` \| `brightness_up` \| `brightness_down` | Media keys as `NX_SYSDEFINED` events (key down + key up). |
 | `click` | modifiers, e.g. `click cmd` | Left click under the pointer with those modifiers. Empty argument = no modifiers; unknown modifier = error. |
-| `dpi` | `next` \| `previous` \| `<n>` (1–5) | Switch the Logitech mouse to the next, previous or n-th preset of `mouse.dpi` (wraps around), with a short indicator on screen ([Mouse](04-mouse.md#dpi-presets-dpi)). Nothing when there are no presets. |
+| `dpi` | `next` \| `previous` \| `<n>` (1–5) | Switch the Logitech mouse to the next, previous or n-th preset of `mouse.dpi` (wraps around), with a short indicator on screen ([Mouse](04-mouse.md#dpi-presets-dpi)). Nothing when there are no presets or no such mouse is connected. |
 
 ## Typical error messages
 

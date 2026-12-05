@@ -61,7 +61,8 @@ A left click at the pointer position with those modifiers held (e.g. `click cmd`
 
 ## DPI presets (`dpi`)
 
-Up to **5** DPI values (each 50–32000). With presets, HyperSpace sets the active one on every Logitech mouse it finds over **HID++ 2.0** (feature `0x2201`, *Adjustable DPI*): behind a Unifying, Bolt or Lightspeed receiver (device indexes 1–6) or paired directly (Bluetooth, cable). No presets (the default): HyperSpace never talks to the mouse.
+Up to **5** DPI values (each 50–32000). With presets, HyperSpace sets the active one on every Logitech mouse it finds over **HID++ 2.0** (feature `0x2201`, *Adjustable DPI*): behind a Unifying, Bolt or Lightspeed receiver (device indexes 1–6) or paired directly (Bluetooth, cable). The mice are looked for from launch (IOKit tells when a receiver or a mouse appears; nothing is polled) and only asked what they are; with no presets (the default) none is ever written to.
+- **Only with a mouse found**: Settings shows the presets and *Add Preset* only while a mouse that takes them is connected (otherwise *No Logitech mouse found*), and the `dpi` action does nothing (no indicator) without one.
 
 - **Switching**: the [`dpi` action](05-actions.md#mouse-system-and-media) — `dpi next`, `dpi previous`, `dpi <n>` — bound to a mouse button (*Pointer Speed* in the ready-made actions), a shortcut (*Shortcuts → Mouse*) or a trackpad corner. A small panel shows the DPI and which preset it is for a second.
 - **The active preset** is not in the file: it is remembered in the app's defaults (`mouseDPIPreset`), so it survives restarts; Settings shows it with a check, and *Use* picks another one.
@@ -69,7 +70,7 @@ Up to **5** DPI values (each 50–32000). With presets, HyperSpace sets the acti
 - **Mice without onboard memory** (most of the MX and Lift range) keep only the DPI they were last given, and may lose it when switched off: the preset is set again when the receiver reports the mouse connected (HID++ notice `0x41`), when a receiver or a Bluetooth mouse appears, and 3 s after the Mac wakes.
 - Logi Options+ sets the DPI too: with both, the last one to write wins.
 - The I/O (`MouseDPI`) runs on a queue of its own, one request at a time with a 1.5 s timeout: a sleeping mouse never holds up the app. The protocol parts are pure (`HIDPP`, `DPIRange`) and tested. *Copy Debug Info* lists the presets and the mice found.
-- Settings: *Mouse → Pointer Speed (DPI)*: the mice found with their range, then the presets (a stepper each, by the mouse's step), *Add Preset* (up to 5).
+- Settings: *Mouse → Pointer Speed (DPI)*: the mice found with their range, then (with a mouse found) the presets (a stepper each, by the mouse's step), *Add Preset* (up to 5).
 
 ## Modifier + drag (`dragModifier`)
 

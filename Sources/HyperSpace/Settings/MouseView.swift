@@ -18,17 +18,27 @@ struct MouseView: View {
             }
 
             Section {
-                DPIDevicesRow(mice: model.dpiMice, hasPresets: !model.dpiPresets.isEmpty)
-                ForEach(Array(model.dpiPresets.enumerated()), id: \.offset) { index, value in
-                    DPIPresetRow(model: model, index: index, value: value, active: index == model.activeDPIPreset)
+                DPIDevicesRow(mice: model.dpiMice)
+                // Presets only for a mouse that takes them.
+                if !model.dpiMice.isEmpty {
+                    if model.dpiPresets.isEmpty {
+                        EmptyRow(symbol: "dial.low", text: "No presets: the mouse keeps its own DPI")
+                    }
+                    ForEach(Array(model.dpiPresets.enumerated()), id: \.offset) { index, value in
+                        DPIPresetRow(model: model, index: index, value: value, active: index == model.activeDPIPreset)
+                    }
                 }
             } header: {
                 SectionHeader(title: "Pointer Speed (DPI)") {
-                    AddButton(title: "Add Preset") { model.addDPIPreset() }
-                        .disabled(!model.canAddDPIPreset)
+                    if !model.dpiMice.isEmpty {
+                        AddButton(title: "Add Preset") { model.addDPIPreset() }
+                            .disabled(!model.canAddDPIPreset)
+                    }
                 }
             } footer: {
-                SectionFooter("Up to \(Config.maxDPIPresets) presets, set on Logitech mice (HID++). Bind Next DPI Preset to a button below or to a shortcut to switch while you work; the mouse gets the preset again when it reconnects.")
+                SectionFooter(model.dpiMice.isEmpty
+                    ? "For Logitech mice (HID++): the presets show once one connects."
+                    : "Up to \(Config.maxDPIPresets) presets. Bind Next DPI Preset to a button below or to a shortcut to switch while you work; the mouse gets the preset again when it reconnects.")
             }
 
             Section {
@@ -117,16 +127,13 @@ extension MouseModel {
     }
 }
 
-/// The mice the presets apply to, or why there are none.
+/// The mice the presets apply to, or that there is none.
 private struct DPIDevicesRow: View {
     let mice: [MouseDPI.Mouse]
-    let hasPresets: Bool
 
     var body: some View {
-        if !hasPresets {
-            EmptyRow(symbol: "computermouse", text: "No presets: the mouse keeps its own DPI")
-        } else if mice.isEmpty {
-            EmptyRow(symbol: "computermouse", text: "No Logitech mouse found (it shows once it connects)")
+        if mice.isEmpty {
+            EmptyRow(symbol: "computermouse", text: "No Logitech mouse found")
         } else {
             ForEach(Array(mice.enumerated()), id: \.offset) { _, mouse in
                 SettingRow(title: mouse.name, detail: mouse.range.summary) {

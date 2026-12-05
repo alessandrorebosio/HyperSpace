@@ -25,12 +25,12 @@ enum DPIStep: Equatable {
 }
 
 /// The DPI presets of `mouse.dpi`, set on Logitech mice over HID++ (feature 0x2201, Adjustable
-/// DPI): the active preset is set on every such mouse found, and again when one connects (a
+/// DPI). The mice are looked for from launch; the active preset is set on every such mouse found, and again when one connects (a
 /// mouse waking up, a receiver plugged in) and after the Mac wakes. Mice without onboard
 /// memory keep only the DPI they were last given; this is what gives it back.
 ///
 /// All device I/O is on `work` (one request at a time, each waiting for its reply); the
-/// reports come in on `reports`. Nothing runs while there are no presets.
+/// reports come in on `reports`. With no presets the mice are found but never written to.
 final class MouseDPI {
     static let shared = MouseDPI()
 
@@ -89,24 +89,20 @@ final class MouseDPI {
 
     // MARK: - Main thread
 
-    /// The presets of the config: none stops everything (the mice keep the DPI they have).
+    /// The presets of the config: with none the mice keep the DPI they have.
     func apply(_ presets: [Int]) {
         let changed = presets != self.presets
         self.presets = presets
         active = min(max(UserDefaults.standard.integer(forKey: Self.activeKey), 0), max(presets.count - 1, 0))
-        if presets.isEmpty {
-            stop()
-        } else if manager == nil {
-            start()
-        } else if changed {
+        if changed {
             push()
+            NotificationCenter.default.post(name: .mouseDPIChanged, object: self)
         }
-        if changed { NotificationCenter.default.post(name: .mouseDPIChanged, object: self) }
     }
 
-    /// The `dpi` action.
+    /// The `dpi` action: only with a mouse found, which then shows the indicator.
     func perform(_ step: DPIStep) {
-        guard let index = step.index(from: active, count: presets.count) else { return }
+        guard !mice.isEmpty, let index = step.index(from: active, count: presets.count) else { return }
         select(index)
         onSwitch?(presets[index], index, presets.count)
     }
@@ -121,20 +117,25 @@ final class MouseDPI {
     }
 
     var debugLine: String {
-        guard !presets.isEmpty else { return "Mouse DPI: off" }
         let found = mice.isEmpty ? "no Logitech mouse found" : mice.map { "\($0.name) (\($0.range.summary))" }.joined(separator: ", ")
+        guard !presets.isEmpty else { return "Mouse DPI: no presets; \(found)" }
         return "Mouse DPI: \(presets[active]) (preset \(active + 1) of \(presets.count)); \(found)"
     }
 
+    /// The active preset goes to every mouse found; none (no presets) leaves them alone.
     private func push() {
-        let dpi = presets[active]
+        let dpi = presets.isEmpty ? nil : presets[active]
         work.async { [self] in
             wanted = dpi
+            guard let dpi else { return }
             for target in targets { set(target, dpi) }
         }
     }
 
-    private func start() {
+    /// Starts looking for Logitech mice (at launch): they are only asked what they are until
+    /// there are presets. Nothing is polled: IOKit tells when a receiver or a mouse appears.
+    func start() {
+        guard manager == nil else { return }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let matching = HIDPP.usagePages.map {
             [kIOHIDVendorIDKey: HIDPP.vendorID, kIOHIDPrimaryUsagePageKey: $0] as [String: Any]
@@ -161,8 +162,6 @@ final class MouseDPI {
         if result != kIOReturnSuccess { log.error("mouse DPI: cannot open the Logitech devices (IOKit error \(result))") }
         IOHIDManagerActivate(manager)
         self.manager = manager
-        let dpi = presets[active]
-        work.async { [self] in wanted = dpi }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -172,22 +171,6 @@ final class MouseDPI {
                 for target in self.targets { self.set(target, dpi) }
             }
         }
-        log.info("mouse DPI: started, \(self.presets.count) preset(s)")
-    }
-
-    private func stop() {
-        guard let manager else { return }
-        IOHIDManagerCancel(manager)
-        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        self.manager = nil
-        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-        wakeObserver = nil
-        work.async { [self] in
-            wanted = nil
-            targets = []
-        }
-        mice = []
-        log.info("mouse DPI: stopped")
     }
 
     // MARK: - Reports queue
@@ -196,8 +179,8 @@ final class MouseDPI {
         let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
         // Behind a receiver (Unifying, Bolt, Lightspeed) a device has an index of its own.
         let indexes = product.localizedCaseInsensitiveContains("receiver") ? Array(HIDPP.receiverIndexes) : [HIDPP.directIndex]
+        log.info("mouse DPI: looking behind \(product, privacy: .public)")
         work.async { [self] in
-            guard wanted != nil else { return }
             for index in indexes { probe(device, index: index) }
         }
     }
@@ -220,7 +203,6 @@ final class MouseDPI {
         // A mouse that connected (woke up, switched on) gets the DPI again, once its link settled.
         if let notice = HIDPP.connection(in: report), notice.linked {
             work.asyncAfter(deadline: .now() + Self.reconnectSettle) { [self] in
-                guard wanted != nil else { return }
                 probe(device, index: notice.index)
             }
         }
@@ -231,7 +213,9 @@ final class MouseDPI {
     /// Asks device `index` for its Adjustable DPI feature: a mouse that has one is a target,
     /// and gets the wanted DPI.
     private func probe(_ device: IOHIDDevice, index: UInt8) {
-        guard case .ok(let found)? = send(device, index, 0, function: 0, HIDPP.uint16(Int(HIDPP.Feature.adjustableDPI.rawValue))),
+        let first = send(device, index, 0, function: 0, HIDPP.uint16(Int(HIDPP.Feature.adjustableDPI.rawValue)))
+        log.debug("mouse DPI: device \(index) answers \(String(describing: first), privacy: .public)")
+        guard case .ok(let found)? = first,
               let feature = found.first, feature != 0,
               case .ok(let count)? = send(device, index, feature, function: 0),
               case .ok(let list)? = send(device, index, feature, function: 1, [0]),
@@ -280,6 +264,7 @@ final class MouseDPI {
         pending.withLock { $0 = waiting }
         let result = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(HIDPP.longReportID), request, request.count)
         guard result == kIOReturnSuccess else {
+            log.debug("mouse DPI: send failed (IOKit error \(result))")
             pending.withLock { $0 = nil }
             return nil
         }

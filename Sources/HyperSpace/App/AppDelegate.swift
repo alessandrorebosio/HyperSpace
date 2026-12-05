@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusMenu.tapUnavailable = eventTap.isTapUnavailable
         }
         MouseDPI.shared.onSwitch = { [dpiIndicator] dpi, index, count in dpiIndicator.show(dpi: dpi, index: index, count: count) }
+        MouseDPI.shared.start()
         store.onChange = { [weak self] in self?.apply($0) }
         windowManager.onWorkspaceChange = { [weak self] in
             self?.statusMenu.workspaces = $0
