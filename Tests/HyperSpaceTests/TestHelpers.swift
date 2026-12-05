@@ -56,10 +56,10 @@ private func makeTemporaryDirectory() throws -> URL {
 }
 
 /// Waits, yielding the main actor (where the watchers and the schedulers run), until
-/// `condition` holds or `timeout` seconds pass. The bound is generous: a slow machine only waits longer.
+/// `condition` holds or 10 s pass. The bound is generous: a slow machine only waits longer.
 @MainActor
-func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async {
-    let end = Date().addingTimeInterval(timeout)
+func waitUntil(_ condition: () -> Bool) async {
+    let end = Date().addingTimeInterval(10)
     while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
 }
 

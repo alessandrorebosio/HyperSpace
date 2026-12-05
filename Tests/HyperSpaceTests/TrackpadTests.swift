@@ -213,3 +213,37 @@ extension EdgeSliderTracker {
         update(first: touches.first, count: touches.count)
     }
 }
+
+/// The trackpad section: sliders, corners and what the tap watches for them.
+@Suite struct TrackpadConfigTests {
+    @Test func edgeSlidersConfig() throws {
+        let off = try config("{}")
+        #expect(off.trackpad == TrackpadConfig())
+        #expect(!off.trackpad.isActive)
+        let on = try config(#"{ "trackpad": { "edgeSliders": true, "leftEdge": "Volume", "rightEdge": "none" } }"#)
+        #expect(on.trackpad == TrackpadConfig(edgeSliders: true, leftEdge: .volume, rightEdge: .none))
+        #expect(!on.tap.holdsCornerClicks)
+        #expect(on.trackpad.isActive)
+        // Pointer moves are watched only with the sliders on, to hold the pointer during a slide.
+        #expect(on.tap.holdsPointer && maskHas(on.tap.eventMask, .mouseMoved))
+        #expect(!off.tap.holdsPointer && !maskHas(off.tap.eventMask, .mouseMoved))
+        #expect(configErrorMessage { try config(#"{ "trackpad": { "leftEdge": "mute" } }"#) }
+                == "leftEdge must be volume, brightness, seek or none (got 'mute')")
+    }
+
+    @Test func cornersConfig() throws {
+        let loaded = try config(#"""
+        { "trackpad": { "bottomEdge": "Seek", "corners": { "topRight": "media mute", "topLeft": "none", "bottomLeft": "" } } }
+        """#)
+        #expect(loaded.trackpad.bottomEdge == .seek)
+        #expect(loaded.trackpad.topEdge == .none)
+        #expect(loaded.trackpad.corners == [.topRight: .media(.mute)])
+        // Corners work with the sliders off; clicks are watched to drop a tap's.
+        #expect(loaded.trackpad.isActive && !loaded.trackpad.slidersActive)
+        #expect(loaded.tap.holdsPointer && loaded.tap.holdsCornerClicks && maskHas(loaded.tap.eventMask, .leftMouseDown))
+        #expect(configErrorMessage { try config(#"{ "trackpad": { "corners": { "middle": "media mute" } } }"#) }
+                == "unknown trackpad corner 'middle' (topLeft, topRight, bottomLeft or bottomRight)")
+        #expect(configErrorMessage { try config(#"{ "trackpad": { "corners": { "topRight": "explode" } } }"#) }
+                == "unknown action 'explode'")
+    }
+}

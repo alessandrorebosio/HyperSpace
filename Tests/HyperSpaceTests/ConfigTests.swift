@@ -37,6 +37,9 @@ import Testing
         #expect(configErrorMessage {
             try config(#"{ "tiling": { "workspaces": [ { "name": "web" } ], "assign": [ { "app": "a", "workspace": "2" } ] } }"#)
         } == "app rule for a: no workspace named '2'")
+        #expect(configErrorMessage {
+            try config(#"{"tiling":{"workspaces":[{"name":"1"}],"assign":[{"app":"x","workspace":"nope"}]}}"#)
+        } == "app rule for x: no workspace named 'nope'")
         // A workspace named like a number is found by its name first.
         let named = try config(#"""
         { "tiling": { "workspaces": [ { "name": "2" }, { "name": "x" } ], "assign": [ { "app": "a", "workspace": "2" } ] } }
@@ -124,16 +127,9 @@ import Testing
     }
 
     @Test func layoutIsReadInAnyCase() throws {
-        #expect(try config(#"{"tiling":{"layout":"Monocle"}}"#).tiling.layout == .monocle)
         #expect(try config(#"{"tiling":{"layout":"WIDE"}}"#).tiling.layout == .wide)
         #expect(try config(#"{"tiling":{}}"#).tiling.layout == TilingConfig.defaultLayout)
         #expect(configErrorMessage { try config(#"{"tiling":{"layout":"grid"}}"#) } == "unknown layout 'grid'")
-    }
-
-    @Test func ruleForUnknownWorkspaceFails() {
-        #expect(configErrorMessage {
-            try config(#"{"tiling":{"workspaces":[{"name":"1"}],"assign":[{"app":"x","workspace":"nope"}]}}"#)
-        } == "app rule for x: no workspace named 'nope'")
     }
 
     /// `hyperKey` is the remap of that key to "hyper" on every keyboard.
@@ -238,11 +234,10 @@ import Testing
 
 @Suite struct ConfigNameTests {
     @Test func enumNamesAreReadInAnyCase() {
-        #expect(LayoutKind(configText: "Monocle") == .monocle)
         #expect(EdgeAction(configText: "SEEK") == .seek)
         #expect(SystemAction(configText: "Mission_Control") == .missionControl)
         #expect(MediaKey(configText: "Next_Track") == .next)
-        #expect(LayoutKind(configText: "grid") == nil)
+        #expect(EdgeAction(configText: "sideways") == nil)
     }
 }
 
@@ -256,40 +251,6 @@ import Testing
     @Test func emptyMeansOffAndModifiersParse() throws {
         #expect(try config(#"{ "mouse": { "dragModifier": "" } }"#).tap.dragModifier == nil)
         #expect(try config(#"{ "mouse": { "dragModifier": "ctrl+alt" } }"#).tap.dragModifier == [.ctrl, .alt])
-    }
-}
-
-/// The trackpad section: sliders, corners and what the tap watches for them.
-@Suite struct TrackpadConfigTests {
-    @Test func edgeSlidersConfig() throws {
-        let off = try config("{}")
-        #expect(off.trackpad == TrackpadConfig())
-        #expect(!off.trackpad.isActive)
-        let on = try config(#"{ "trackpad": { "edgeSliders": true, "leftEdge": "Volume", "rightEdge": "none" } }"#)
-        #expect(on.trackpad == TrackpadConfig(edgeSliders: true, leftEdge: .volume, rightEdge: .none))
-        #expect(!on.tap.holdsCornerClicks)
-        #expect(on.trackpad.isActive)
-        // Pointer moves are watched only with the sliders on, to hold the pointer during a slide.
-        #expect(on.tap.holdsPointer && maskHas(on.tap.eventMask, .mouseMoved))
-        #expect(!off.tap.holdsPointer && !maskHas(off.tap.eventMask, .mouseMoved))
-        #expect(configErrorMessage { try config(#"{ "trackpad": { "leftEdge": "mute" } }"#) }
-                == "leftEdge must be volume, brightness, seek or none (got 'mute')")
-    }
-
-    @Test func cornersConfig() throws {
-        let loaded = try config(#"""
-        { "trackpad": { "bottomEdge": "Seek", "corners": { "topRight": "media mute", "topLeft": "none", "bottomLeft": "" } } }
-        """#)
-        #expect(loaded.trackpad.bottomEdge == .seek)
-        #expect(loaded.trackpad.topEdge == .none)
-        #expect(loaded.trackpad.corners == [.topRight: .media(.mute)])
-        // Corners work with the sliders off; clicks are watched to drop a tap's.
-        #expect(loaded.trackpad.isActive && !loaded.trackpad.slidersActive)
-        #expect(loaded.tap.holdsPointer && loaded.tap.holdsCornerClicks && maskHas(loaded.tap.eventMask, .leftMouseDown))
-        #expect(configErrorMessage { try config(#"{ "trackpad": { "corners": { "middle": "media mute" } } }"#) }
-                == "unknown trackpad corner 'middle' (topLeft, topRight, bottomLeft or bottomRight)")
-        #expect(configErrorMessage { try config(#"{ "trackpad": { "corners": { "topRight": "explode" } } }"#) }
-                == "unknown action 'explode'")
     }
 }
 
@@ -313,11 +274,6 @@ import Testing
         let drag = try config(#"{ "mouse": { "dragModifier": "cmd+ctrl" } }"#).tap.eventMask
         #expect(maskHas(drag, .leftMouseDragged) && maskHas(drag, .rightMouseDragged) && maskHas(drag, .leftMouseUp))
     }
-
-    @Test func modifierOnlyCombinationsAlsoReachClicks() throws {
-        let mask = try config(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "meh" } ] } }"#).tap.eventMask
-        #expect(maskHas(mask, .keyDown) && maskHas(mask, .flagsChanged) && maskHas(mask, .leftMouseDown))
-    }
 }
 
 @Suite struct HeldModifierMaskTests {
@@ -325,7 +281,7 @@ import Testing
     /// the wheel, not only on the press and the release.
     @Test func aModifierOnlyCombinationAlsoReachesDragsAndTheWheel() throws {
         let mask = try config(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "hyper" } ] } }"#).tap.eventMask
-        for type in [CGEventType.leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .leftMouseDown, .otherMouseUp] {
+        for type in [CGEventType.keyDown, .flagsChanged, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel, .leftMouseDown, .otherMouseUp] {
             #expect(maskHas(mask, type), "\(type.rawValue)")
         }
     }

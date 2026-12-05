@@ -1,5 +1,6 @@
 {
   "keyboard": {
+    "hyperKey": "right_command",
     "remap": [
       { "from": "caps_lock", "to": "hyper" },
       { "from": "right_option", "to": "escape", "keyboard": "builtin" }
@@ -16,26 +17,39 @@
       { "keys": "hyper+f", "action": "float" },
       { "keys": "hyper+a", "action": "accordion" },
       { "keys": "meh+t", "action": "scratchpad com.apple.Terminal" },
-      { "keys": "hyper+t", "action": "move-to-scratchpad com.apple.Terminal" }
+      { "keys": "hyper+t", "action": "move-to-scratchpad com.apple.Terminal" },
+      { "keys": "hyper+d", "action": "dpi next" }
     ]
   },
   "mouse": {
     "reverseScroll": true,
+    "dragModifier": "ctrl+alt",
+    "dpi": [800, 1600, 3200],
     "buttons": [
       { "button": 3, "action": "navigate back" },
       { "button": 4, "action": "navigate forward" },
       { "button": 2, "modifiers": "cmd", "action": "key cmd+w" }
     ]
   },
+  "trackpad": {
+    "edgeSliders": true,
+    "leftEdge": "brightness",
+    "rightEdge": "volume",
+    "bottomEdge": "seek",
+    "corners": { "topRight": "system mission_control", "bottomLeft": "launch Finder" }
+  },
   "tiling": {
     "enabled": true,
     "layout": "tall",
     "gap": 8,
     "padding": 8,
+    "accordionPadding": 30,
+    "mouseFollowsFocus": true,
+    "scratchpad": { "width": 0.6, "height": 0.7 },
     "floating": ["com.apple.calculator"],
     "floatingWindows": [{ "app": "com.apple.Safari", "title": "Settings" }],
     "workspaces": [
-      { "name": "1", "switch": "meh+1", "move": "hyper+1" },
+      { "name": "1", "switch": "meh+1", "move": "hyper+1", "display": "main" },
       { "name": "2", "switch": "meh+2", "move": "hyper+2" },
       { "name": "web", "switch": "meh+3", "move": "hyper+3" }
     ],

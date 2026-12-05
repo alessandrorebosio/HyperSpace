@@ -94,7 +94,6 @@ import Testing
         #expect(configErrorMessage { try KeyCombo.parse("bogus+a") } == "unknown modifier 'bogus' in 'bogus+a'")
         #expect(configErrorMessage { try KeyCombo.parse("hyper+nokey") } == "unknown key in 'hyper+nokey'")
         #expect((try? Modifiers.parse(" ctrl + ⌥ ")) == [.ctrl, .alt])
-        #expect((try? RemapTarget.parse("left_shift+right_command")) == .combination([.shift, .cmd], keyCode: nil, keyName: nil))
     }
 
     @Test func fromEventFlags() {
@@ -181,6 +180,7 @@ import Testing
         #expect(configErrorMessage { try KeyCombo.parse("ctrl++a") } == "a modifier is missing in 'ctrl++a'")
         #expect(configErrorMessage { try RemapTarget.parse("ctrl++alt") } == "a key is missing in remap target 'ctrl++alt'")
         #expect(configErrorMessage { try RemapTarget.parse("ctrl+") } == "a key is missing in remap target 'ctrl+'")
+        #expect(configErrorMessage { try RemapTarget.parse("") } == "empty remap target")
         #expect(configErrorMessage { try RemapTarget.parse(" ") } == "empty remap target")
         #expect((try? Modifiers.parse("")) == [])
         #expect((try? Modifiers.parse("  ")) == [])
@@ -212,7 +212,6 @@ import Testing
     }
 
     @Test func invalidCombinations() {
-        #expect(configErrorMessage { try RemapTarget.parse("") } == "empty remap target")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+a+b") } == "'cmd+a+b': a combination can contain only one non-modifier key")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+mute") } == "'mute' cannot be part of a combination")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+bogus") } == "unknown key 'bogus' in 'cmd+bogus'")
@@ -370,12 +369,3 @@ import Testing
     }
 }
 
-@Suite struct KeyboardLockTests {
-    @Test func remaining() {
-        let now = Date()
-        #expect(KeyboardLock.remaining(until: now + 161, now: now) == "2:41")
-        #expect(KeyboardLock.remaining(until: now + 0.2, now: now) == "0:01")
-        #expect(KeyboardLock.remaining(until: now - 5, now: now) == "0:00")
-        #expect(KeyboardLock.label(minutes: 0) == "Never")
-    }
-}

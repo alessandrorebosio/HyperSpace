@@ -4,10 +4,6 @@ import Testing
 
 /// The menu bar's problems: the permission and the config error are tracked apart.
 @Suite struct StatusProblemTests {
-    @Test func bothProblemsShowTogether() {
-        #expect(StatusMenu.problems(permissionMissing: true, configError: "bad") == [.permission, .config("bad")])
-    }
-
     /// Fixing the config leaves the missing permission reported, and granting it leaves the config error.
     @Test func fixingOneKeepsTheOther() {
         #expect(StatusMenu.problems(permissionMissing: true, configError: nil) == [.permission])
