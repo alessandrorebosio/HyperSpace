@@ -37,6 +37,7 @@ notifications, drivers/kexts, root.
 | Empty workspace on another display: menu bar stays lit on the other display, typing goes to the old window | HyperSpace clicks the desktop of that display so the Finder becomes active there ([Empty workspaces](07-workspaces-and-displays.md#empty-workspaces)); no click while a mouse button is held or a window covers the middle of the display (the log says `empty display: no click, …`) |
 | A window moved to another display has the wrong size | It is written again and retiled at 0.3 s and 0.8 s; an app with a minimum size larger than its tile keeps its own. Check *Copy Debug Info → Recent issues* for failed AX moves |
 | `Config error: mouse button must be between 2 and 31` | Buttons 0/1 (left/right click) cannot be mapped |
+| Keys still remapped after a crash or a Force Quit | The per-keyboard remaps live in the keyboards' `UserKeyMapping`, which only a normal quit (or a SIGTERM) resets. Start HyperSpace and quit it, or reset them by hand: `hidutil property --set '{"UserKeyMapping":[]}'`. A diverted mouse DPI button likewise keeps coming to HyperSpace (and does nothing) until the mouse reconnects (switch it off and on) |
 
 ### Copy Debug Info
 
@@ -50,6 +51,7 @@ notifications, drivers/kexts, root.
 - `Devices:` the wireless keyboards, mice and trackpads that report a battery, with their level (or `none with a battery`);
 - Keyboard `locked`/`active` and the names of connected keyboards;
 - `Trackpad edge sliders:` `off` or what each edge is set to, the corners that have an action and, while either is on, how many trackpads are watched (or `MultitouchSupport not available`);
+- `Mouse DPI:` the active preset (`1600 (preset 2 of 3)`) or `no presets`, then the mice found with the DPI they take (`Lift Vertical Ergonomic Mouse (400–4000 DPI, steps of 100)`) or `no mouse with adjustable DPI found`;
 - `Problem: …` if any;
 - Tiling: `running`/`stopped`, enabled, layout; per display: id, UUID, frame, visible frame, the workspace it shows, `[focused]`;
 - *Displays left out* (asleep or on another input, see [page 7](07-workspaces-and-displays.md));
@@ -105,12 +107,13 @@ What is covered:
 - **Config file**: `ConfigWriter` (round trip, key order, layout of the JSON, escaping; editing only the touched key, refusing a file with a syntax error, writing through a symbolic link) and the `ConfigStore` watcher (an edit, a deleted file that comes back, a broken file and its fix) on a temporary file.
 - **Keyboard**: carriers and combinations (avoiding bound keys and twins, sharing, the active layout, invalid and too many), modifier names and messages, per-keyboard remap precedence, shortcut labels and text, mouse presets, the keyboard lock's remaining time.
 - **Event tap decisions** (`TapState`): bound presses and their swallowed key-ups, autorepeat, the overview key, suspension, modifier-only and key carriers, mouse buttons, a new config.
-- **Trackpad**: edge sliders on all four edges (direction, a second finger, a press, the first notch in a corner, edges set to nothing), corner double taps (timing, movement, zones, holding the pointer) and their config.
+- **Trackpad**: edge sliders on all four edges (direction, a second finger, a press, the first notch in a corner, edges set to nothing), corner double taps (timing, movement, zones, holding the pointer) and their config; whether the pad is pressed is asked only for a finger that may slide or tap.
+- **Mouse DPI**: HID++ requests, replies and errors, connection and unpairing notices, the DPI button's events and its press edge, DPI lists and rounding, the active preset kept within the presets, mouse names, the `dpi` action and config.
 - **Layouts**: `tall`/`wide`/`columns`/`monocle`/`accordion` frames and weights, column operations (stack/unstack, swap, accordion), neighbours across displays, frame steps (only what changed, shrink before moving, across displays), parking, centring.
 - **Workspaces**: homes, pinned displays and display sync (each display shows one of its own, moved workspaces, what a display shows after losing a workspace), new-window workspace choice, launch tracking and timeout, saved state round trip, saved columns and restorer matching, menu summaries.
 - **Scratchpad**: frame and centring, the remembered size, actions and size config.
 - **Settings models' pure parts**: tiling bindings and scratchpad apps, workspace names and the rules that follow them, comparing shortcuts and actions by meaning, which keys recording refuses, `SyncedSlice`, `assignIfChanged`, `listChanged` and the retry of a failed save (`FileSync.swift`).
-- **Status menu**: its problems (permission, event tap, config error) and the VoiceOver text.
+- **Status menu**: its problems (permission, event tap, config error), the VoiceOver text and the battery levels' symbols.
 - **Saved workspace state**: the real save and load on a temporary file, the 7-day limit, a file from an older version.
 - **Config file edge cases**: a blank, missing or unreadable file, symbolic links (dangling, retargeted), `~` in paths; the sample config in `.github/ci` and the default config decode with no duplicate shortcut.
 
