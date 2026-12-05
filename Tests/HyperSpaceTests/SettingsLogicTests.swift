@@ -374,12 +374,12 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
     /// A save with nothing to write does not add an empty section to the file.
     @Test func anUntouchedMissingSectionStaysOut() {
         var root: [String: Any] = ["tiling": ["gap": 8]]
-        ConfigWriter.amend(&root, section: "mouse") { _ in }
+        ConfigWriter.edit(&root, section: "mouse") { _ in }
         #expect(root["mouse"] == nil)
-        ConfigWriter.amend(&root, section: "mouse") { $0["reverseScroll"] = true }
+        ConfigWriter.edit(&root, section: "mouse") { $0["reverseScroll"] = true }
         #expect((root["mouse"] as? [String: Any])?["reverseScroll"] as? Bool == true)
         // A section the file has stays, even emptied.
-        ConfigWriter.amend(&root, section: "tiling") { $0["gap"] = nil }
+        ConfigWriter.edit(&root, section: "tiling") { $0["gap"] = nil }
         #expect((root["tiling"] as? [String: Any])?.isEmpty == true)
     }
 

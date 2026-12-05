@@ -351,7 +351,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
         let current = snapshot
         let old = sync.loaded
         sync.save(current) { root in
-            ConfigWriter.amend(&root, section: "mouse") { mouse in
+            ConfigWriter.edit(&root, section: "mouse") { mouse in
                 mouse.write("reverseScroll", current.reverseScroll, since: old?.reverseScroll)
                 mouse.writeList("dpi", current.dpi, since: old?.dpi)
                 mouse.writeList("buttons", current.buttons, since: old?.buttons)

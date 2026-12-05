@@ -326,7 +326,7 @@ final class KeyboardModel: ObservableObject, FileBackedModel {
         let old = sync.loaded
         sync.save(remaps) { root in
             guard listChanged(remaps, since: old) else { return }
-            ConfigWriter.amend(&root, section: "keyboard") { keyboard in
+            ConfigWriter.edit(&root, section: "keyboard") { keyboard in
                 keyboard["hyperKey"] = nil
                 keyboard["remap"] = remaps.isEmpty ? nil : remaps
             }

@@ -48,15 +48,6 @@ extension ConfigWriter {
         if let written { slice.record(written) }
         return nil
     }
-
-    /// Changes one top-level object of `root`, like `edit`, but a section that is missing and
-    /// still empty after `change` stays out of the file: a save that finds nothing to write
-    /// leaves the file as it is.
-    static func amend(_ root: inout [String: Any], section key: String, _ change: (inout [String: Any]) -> Void) {
-        var section = self.section(key, of: root)
-        change(&section)
-        if !section.isEmpty || root[key] != nil { root[key] = section }
-    }
 }
 
 /// What keeps a model's pages from saving, shown as a notice at the top of them. Its own

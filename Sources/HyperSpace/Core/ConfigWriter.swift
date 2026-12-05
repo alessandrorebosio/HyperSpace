@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Edits `config.json` in place for the settings UI: only the touched keys
 /// change, and the file stays hand-readable (stable key order, one line per
@@ -22,7 +23,19 @@ enum ConfigWriter {
             return (nil, isMissingFile(error) ? [:] : nil)
         }
         if isBlank(data) { return (data, [:]) }
-        return (data, try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+        if let root = lastParsed.withLock({ $0?.data == data ? $0?.root : nil }) { return (data, root) }
+        let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if let root { remember(data, root) }
+        return (data, root)
+    }
+
+    /// The bytes last parsed or written, and what they hold: the same bytes are not parsed
+    /// twice. A settings edit reads the file before its change and again to write it, and the
+    /// reload that follows the write reads what was just written: one parse for the three.
+    private static let lastParsed = OSAllocatedUnfairLock<(data: Data, root: [String: Any])?>(initialState: nil)
+
+    private static func remember(_ data: Data, _ root: [String: Any]) {
+        lastParsed.withLock { $0 = (data, root) }
     }
 
     /// Whether a file's bytes are only white space: an empty config, for `Config.load` too.
@@ -42,11 +55,13 @@ enum ConfigWriter {
         root[key] as? [String: Any] ?? [:]
     }
 
-    /// Edits one top-level object of `root` in place, creating it when missing.
+    /// Edits one top-level object of `root` in place: the one way the settings and the menu bar
+    /// change a section. A section that is missing and still empty after `change` stays out of
+    /// the file, so a save that finds nothing to write leaves the file as it is.
     static func edit(_ root: inout [String: Any], section key: String, _ change: (inout [String: Any]) -> Void) {
-        var section = root[key] as? [String: Any] ?? [:]
+        var section = self.section(key, of: root)
         change(&section)
-        root[key] = section
+        if !section.isEmpty || root[key] != nil { root[key] = section }
     }
 
     /// `save` for a change to a single top-level object.
@@ -88,6 +103,7 @@ enum ConfigWriter {
         // Nothing changed: no write, so no reload of the whole config.
         if let current, String(data: current, encoding: .utf8) == text { return }
         try text.write(to: url, atomically: true, encoding: .utf8)
+        remember(Data(text.utf8), root)
     }
 
     /// The file's text for `root` (apart from the write, what `update` saves).

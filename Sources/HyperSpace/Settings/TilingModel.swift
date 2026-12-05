@@ -310,8 +310,8 @@ final class TilingModel: FileBackedModel {
         let old = sync.loaded
         let current = snapshot
         sync.save(current) { root in
-            ConfigWriter.amend(&root, section: "tiling") { Self.write(current, to: &$0, since: old) }
-            ConfigWriter.amend(&root, section: "keyboard") { keyboard in
+            ConfigWriter.edit(&root, section: "tiling") { Self.write(current, to: &$0, since: old) }
+            ConfigWriter.edit(&root, section: "keyboard") { keyboard in
                 let bindings = Self.mergedBindings(keyboard["bindings"] as? [[String: Any]] ?? [],
                                                    desired: current.bindings, since: old?.bindings)
                 keyboard["bindings"] = bindings.isEmpty ? nil : bindings

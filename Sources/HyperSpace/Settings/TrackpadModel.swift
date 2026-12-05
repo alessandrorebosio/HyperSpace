@@ -142,7 +142,7 @@ final class TrackpadModel: ObservableObject, FileBackedModel {
         let loaded = sync.loaded
         let current = Snapshot(edgeSliders: edgeSliders, edges: edges, corners: corners)
         sync.save(current) { root in
-            ConfigWriter.amend(&root, section: "trackpad") { trackpad in
+            ConfigWriter.edit(&root, section: "trackpad") { trackpad in
                 trackpad.write("edgeSliders", current.edgeSliders, since: loaded?.edgeSliders)
                 for edge in Edge.allCases {
                     trackpad.write(edge.key, self.edge(edge).rawValue, since: loaded?.edges[edge]?.rawValue)
