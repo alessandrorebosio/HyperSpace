@@ -45,6 +45,9 @@ final class EdgeSliders {
     /// Main thread: the devices being listened to, kept alive by their list.
     private var deviceList: CFArray?
     private var devices: [UnsafeMutableRawPointer] = []
+    /// Whether `start` ran since the last `stop`: with no trackpad found a config reload must
+    /// not look again (a trackpad connected later restarts it through the watcher).
+    private var started = false
     private var config = TrackpadConfig()
     /// Set while a slider or a corner is on: trackpads connected later, and wakes, restart the listening.
     private var deviceWatcher: DeviceWatcher?
@@ -92,7 +95,7 @@ final class EdgeSliders {
             }
         }
         if newConfig.isActive {
-            if devices.isEmpty { start() }
+            if !started { start() }
             if deviceWatcher == nil {
                 deviceWatcher = DeviceWatcher(matching: "AppleMultitouchDevice") { [weak self] in self?.scheduleRestart() }
             }
@@ -114,6 +117,7 @@ final class EdgeSliders {
         }
         devices = []
         deviceList = nil
+        started = false
         // Under the lock, as the frames ask: a frame still on its way cannot ask for a hold
         // after this lets it go.
         state.withLock {
@@ -125,6 +129,7 @@ final class EdgeSliders {
     }
 
     private func start() {
+        started = true
         guard let api, let list = api.createList()?.takeRetainedValue() else {
             log.error("edge sliders: MultitouchSupport is not available")
             return
@@ -164,19 +169,26 @@ final class EdgeSliders {
     /// times a second).
     fileprivate func frame(_ device: UnsafeMutableRawPointer, first: EdgeTouch?, count: Int, time: Double) {
         let key = Int(bitPattern: device)
-        // A finger pressing the trackpad is a click or a click-drag, not a slide or a tap.
-        // (CoreGraphics, not AppKit: this is not the main thread.)
-        let pressed = count > 0 && [CGMouseButton.left, .right, .center].contains {
-            CGEventSource.buttonState(.combinedSessionState, button: $0)
-        }
         typealias Result = (steps: [EdgeStep], action: Action?)
         let result = state.withLock { state -> Result in
             guard state.running else { return ([], nil) }
+            // A finger pressing the trackpad is a click or a click-drag, not a slide or a tap.
+            // (CoreGraphics, not AppKit: this is not the main thread.) Asked only when a
+            // tracker needs it, once per frame: a finger elsewhere on the pad costs nothing.
+            var buttonDown: Bool?
+            func pressed() -> Bool {
+                if let buttonDown { return buttonDown }
+                let down = CGEventSource.buttonState(.combinedSessionState, button: .left)
+                    || CGEventSource.buttonState(.combinedSessionState, button: .right)
+                    || CGEventSource.buttonState(.combinedSessionState, button: .center)
+                buttonDown = down
+                return down
+            }
             var tracker = state.trackers[key] ?? state.sliders
-            let steps = tracker.update(first: first, count: count, pressed: pressed)
+            let steps = tracker.update(first: first, count: count, pressed: pressed())
             state.trackers[key] = tracker
             var corners = state.cornerTrackers[key] ?? CornerTapTracker(corners: Set(state.corners.keys))
-            let corner = corners.update(first: first, count: count, pressed: pressed, time: time)
+            let corner = corners.update(first: first, count: count, pressed: pressed(), time: time)
             state.cornerTrackers[key] = corners
             let holdingClicks = state.cornerTrackers.values.contains { $0.holding }
             let holding = holdingClicks || state.trackers.values.contains { $0.holding }

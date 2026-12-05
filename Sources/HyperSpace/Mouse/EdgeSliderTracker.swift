@@ -27,8 +27,9 @@ struct EdgeStep: Equatable {
 struct EdgeSliderTracker {
     /// Width of the left and right bands, as a share of the trackpad's width.
     static let edgeWidth: Float = 0.05
-    /// Height of the top and bottom bands, as a share of the trackpad's height: thinner than
-    /// the side ones, since pointer moves often start near the bottom.
+    /// Height of the top and bottom bands, as a share of the trackpad's height: the same share
+    /// as the side bands (a little thinner on the pad, which is wider than tall). Kept that
+    /// thin since pointer moves often start near the bottom.
     static let edgeHeight: Float = 0.05
     /// Length of one notch on the left and right edges, as a share of the trackpad's height:
     /// the full height is about 8 notches.
@@ -75,14 +76,15 @@ struct EdgeSliderTracker {
 
     /// Takes one frame of the trackpad, as the number of fingers on it and the first of them
     /// (only a lone finger matters, so a frame needs no array), and whether the trackpad is
-    /// pressed; returns the notches it crossed.
-    mutating func update(first: EdgeTouch?, count: Int, pressed: Bool = false) -> [EdgeStep] {
+    /// pressed; returns the notches it crossed. `pressed` is only asked for a finger that may
+    /// be a slider (it costs three calls to the window server, at every frame).
+    mutating func update(first: EdgeTouch?, count: Int, pressed: @autoclosure () -> Bool = false) -> [EdgeStep] {
         guard count > 0, let touch = first else {
             slider = nil
             ignoring = false
             return []
         }
-        guard count == 1, !pressed, !ignoring else {
+        guard count == 1, !ignoring else {
             slider = nil
             ignoring = true
             return []
@@ -93,12 +95,17 @@ struct EdgeSliderTracker {
             let horizontal: Side? = touch.y < Self.edgeHeight ? .bottom : touch.y > 1 - Self.edgeHeight ? .top : nil
             let v = vertical.flatMap { action($0) != .none ? $0 : nil }
             let h = horizontal.flatMap { action($0) != .none ? $0 : nil }
-            guard v != nil || h != nil else {
+            guard v != nil || h != nil, !pressed() else {
                 slider = nil
                 ignoring = true
                 return []
             }
             slider = Slider(id: touch.id, vertical: v, horizontal: h, startX: touch.x, startY: touch.y)
+            return []
+        }
+        guard !pressed() else {
+            slider = nil
+            ignoring = true
             return []
         }
         if current.side == nil {
@@ -203,8 +210,9 @@ struct CornerTapTracker {
     }
 
     /// Takes one frame (see `EdgeSliderTracker.update`) at `time`, in seconds; returns the
-    /// corner double-tapped, if this frame ends a double tap.
-    mutating func update(first: EdgeTouch?, count: Int, pressed: Bool = false, time: Double) -> TrackpadCorner? {
+    /// corner double-tapped, if this frame ends a double tap. `pressed` is only asked for a
+    /// finger that may be a tap.
+    mutating func update(first: EdgeTouch?, count: Int, pressed: @autoclosure () -> Bool = false, time: Double) -> TrackpadCorner? {
         guard count > 0, let finger = first else {
             defer { touch = nil; ignoring = false }
             guard let tap = touch, time - tap.start <= Self.maxTapDuration else {
@@ -218,9 +226,9 @@ struct CornerTapTracker {
             lastTap = (tap.corner, time)
             return nil
         }
-        guard count == 1, !pressed, !ignoring else { return cancel() }
+        guard count == 1, !ignoring else { return cancel() }
         guard let current = touch, current.id == finger.id else {
-            guard touch == nil, let corner = Self.corner(x: finger.x, y: finger.y), corners.contains(corner) else {
+            guard touch == nil, let corner = Self.corner(x: finger.x, y: finger.y), corners.contains(corner), !pressed() else {
                 return cancel()
             }
             if let last = lastTap, time - last.end > Self.maxGap { lastTap = nil }
@@ -228,7 +236,7 @@ struct CornerTapTracker {
             return nil
         }
         if abs(finger.x - current.x) > Self.maxDrift || abs(finger.y - current.y) > Self.maxDrift
-            || time - current.start > Self.maxTapDuration {
+            || time - current.start > Self.maxTapDuration || pressed() {
             return cancel()
         }
         return nil

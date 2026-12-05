@@ -108,6 +108,24 @@ private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [Edge
         // A click-drag: ignored until the finger is lifted, even once the press ends.
         #expect(tracker.update(first: EdgeTouch(id: 1, x: 0.70, y: 0.03), count: 1).isEmpty)
     }
+
+    /// Whether the trackpad is pressed costs calls to the window server at every frame: only
+    /// a finger that may be a slider or a tap asks.
+    @Test func thePressIsOnlyAskedForAFingerThatMayBeASliderOrATap() {
+        var asked = 0
+        func pressed() -> Bool { asked += 1; return false }
+        var sliders = EdgeSliderTracker(left: .brightness, right: .volume)
+        var corners = CornerTapTracker(corners: [.topRight])
+        // In the middle, and that same finger moving on: never asked.
+        for y: Float in [0.5, 0.55, 0.6] {
+            _ = sliders.update(first: EdgeTouch(id: 1, x: 0.5, y: y), count: 1, pressed: pressed())
+            _ = corners.update(first: EdgeTouch(id: 1, x: 0.5, y: y), count: 1, pressed: pressed(), time: 0)
+        }
+        #expect(asked == 0)
+        _ = sliders.update(first: nil, count: 0)
+        _ = sliders.update(first: EdgeTouch(id: 2, x: 0.97, y: 0.5), count: 1, pressed: pressed())
+        #expect(asked == 1)
+    }
 }
 
 @Suite struct CornerTapTests {
