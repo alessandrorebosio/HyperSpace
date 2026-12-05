@@ -120,14 +120,14 @@ extension WindowManager {
             // centered on what they took, and the other scratchpad windows take it too.
             let element = window.element
             let misses = { (size: CGSize) in !size.isClose(to: frame.size, tolerance: Self.frameTolerance) }
-            // Hidden again or moved meanwhile (within the 0.1 s of the retry): left alone.
+            // Hidden again or moved meanwhile (before the retry, `Delay.scratchpadRefit` later): left alone.
             let moves = window.moves
             let move = moves.withLock { $0 }
             let stillOurs = { moves.withLock { $0 } == move }
             axQueues.perform(window.pid, retryAfter: Delay.scratchpadRefit) { [weak self] isRetry in
                 guard stillOurs(), var size = AX.size(element) else { return false }
                 // Coming from another display, some apps resize themselves a moment after the
-                // move (a different scale): look again 0.1 s later (the app's queue is free
+                // move (a different scale): look again a moment later (the app's queue is free
                 // meanwhile) and ask once more before taking their size as their best.
                 if misses(size) {
                     if !isRetry { return true }
@@ -196,9 +196,9 @@ extension WindowManager {
     }
 
     /// A size missing `target` only by an app's sizing steps (a terminal's character cells):
-    /// within 10% in each dimension.
+    /// within `nearFitShare` in each dimension.
     static func isNearFit(_ size: CGSize, _ target: CGSize) -> Bool {
-        abs(size.width - target.width) <= target.width * 0.1 && abs(size.height - target.height) <= target.height * 0.1
+        abs(size.width - target.width) <= target.width * nearFitShare && abs(size.height - target.height) <= target.height * nearFitShare
     }
 
     /// Centered in the visible area, `size` being fractions of it.

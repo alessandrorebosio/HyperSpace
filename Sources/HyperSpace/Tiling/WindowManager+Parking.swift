@@ -32,8 +32,7 @@ extension WindowManager {
     }
 
     private func park(_ window: ManagedWindow, size: CGSize, on screen: ScreenInfo, _ screens: [ScreenInfo]) {
-        window.movedByUs = Date()
-        window.moves.withLock { $0 += 1 }
+        window.noteOwnMove()
         let element = window.element
         let others = screens.filter { $0.id != screen.id }.map(\.frame)
         let point = Self.parkingPoint(size: size, on: screen.frame, others: others)
@@ -74,7 +73,7 @@ extension WindowManager {
     static func isParked(_ frame: CGRect, on screens: [ScreenInfo]) -> Bool {
         let seen = screens.map { frame.intersection($0.frame) }.filter { !$0.isNull }
         guard let best = seen.max(by: { $0.area < $1.area }) else { return true }
-        return best.width <= 40 || best.height <= 40 || best.area < 0.1 * frame.area
+        return best.width <= parkedSliver || best.height <= parkedSliver || best.area < parkedShare * frame.area
     }
 
     /// Whether no display shows any of `frame`: not even the point a parked window leaves in view.
@@ -82,12 +81,15 @@ extension WindowManager {
         !screens.contains { $0.frame.intersects(frame) }
     }
 
-    /// A floating window returns to its frame, on the display now showing its workspace;
-    /// tiled ones are placed by the retile.
+    /// A parked window comes back: its frame is written back, placed on `screen` (see `place`:
+    /// a frame no display shows any more comes back centered there; with no display, as it
+    /// was), and it is no longer parked. For a floating window `screen` is the display now
+    /// showing its workspace (tiled ones are placed by the retile); on quit and when tiling is
+    /// turned off, the display it was parked from (`restoreHiddenWindows`).
     /// `current` is where it is now, when known: one that kept its size is only moved back.
-    func restore(_ window: ManagedWindow, on screen: ScreenInfo, _ screens: [ScreenInfo], from current: CGRect? = nil) {
+    func restore(_ window: ManagedWindow, on screen: ScreenInfo?, _ screens: [ScreenInfo], from current: CGRect? = nil) {
         guard let frame = window.hiddenFrame else { return }
-        setFrame(window, Self.place(frame, on: screen, screens), from: current, screens: screens)
+        setFrame(window, screen.map { Self.place(frame, on: $0, screens) } ?? frame, from: current, screens: screens)
         window.hiddenFrame = nil
     }
 
@@ -113,18 +115,21 @@ extension WindowManager {
     }
 
     /// Puts every parked window back where it was. On quit (`waitUntilDone`) the writes are
-    /// waited for (up to 1.5 s), so the windows really come back before the app exits; when
+    /// waited for (up to `Delay.quitFlush`), so the windows really come back before the app exits; when
     /// tiling is merely turned off they go through the apps' queues without blocking.
     func restoreHiddenWindows(waitUntilDone: Bool = true) {
         // Where each is now: parking only moved it, so one that kept its size is only moved back.
         let bounds = currentBounds()
-        let screens = currentScreens()
+        // Every display connected, those left out while asleep or on another input too: a
+        // window of one of those is there again when it wakes.
+        let screens = ScreenInfo.current()
         for window in windows.values {
             guard let frame = window.hiddenFrame else { continue }
-            setFrame(window, frame, from: bounds[window.id], screens: screens)
-            window.hiddenFrame = nil
+            // On the display it was parked from, where it was; its display unplugged since, on
+            // the nearest one (`screen(for:)`), centered.
+            restore(window, on: screens.screen(for: frame), screens, from: bounds[window.id])
         }
-        if waitUntilDone { axQueues.flush(timeout: 1.5) }
+        if waitUntilDone { axQueues.flush(timeout: Delay.quitFlush) }
     }
 
     /// After a crash windows can be left parked off-screen: bring them back. Most were

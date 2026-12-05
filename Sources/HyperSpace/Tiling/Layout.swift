@@ -2,6 +2,10 @@ import AppKit
 
 /// Pure layout math. All rects are in global top-left ("AX") coordinates.
 enum Layout {
+    /// Added to the score of a `neighbor` that does not overlap the origin across the
+    /// direction: any overlapping one, however far, comes first.
+    static let misalignedPenalty: CGFloat = 100_000
+
     /// One frame per weight. Weights size the windows that share a split (the stack,
     /// or all columns); the master's size comes from `ratio`. `focused` and `peek` are for
     /// the accordion: the focused window in front, the others showing `peek` points beside it.
@@ -21,7 +25,7 @@ enum Layout {
             let horizontal = kind == .tall
             let length = horizontal ? area.width : area.height
             // A gap that leaves no room is left out.
-            let gap = length - gap >= 2 ? gap : 0
+            let gap = fittingGap(gap, count: 2, length: length)
             let master = ((length - gap) * ratio).rounded()
             let (masterRect, rest) = area.divided(atDistance: master, from: horizontal ? .minXEdge : .minYEdge)
             let stack = horizontal
@@ -89,7 +93,7 @@ enum Layout {
             }
             guard primary > 1 else { continue }
             let secondary = (direction == .left || direction == .right) ? abs(to.y - from.y) : abs(to.x - from.x)
-            let score = overlaps ? primary : primary + secondary + 100_000
+            let score = overlaps ? primary : primary + secondary + misalignedPenalty
             if best == nil || score < best!.1 { best = (item, score) }
         }
         return best?.0

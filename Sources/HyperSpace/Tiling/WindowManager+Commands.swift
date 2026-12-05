@@ -215,7 +215,7 @@ extension WindowManager {
                 let splitIsHorizontal = state.layout == .tall
                 if isWidth == splitIsHorizontal {
                     // Across the master/stack split: the master grows, a stack window grows by shrinking it.
-                    let change = Self.ratioShare(of: delta, in: area, layout: state.layout)
+                    let change = Self.ratioShare(of: delta, in: area, layout: state.layout, gap: config.gap)
                     state.adjustRatio(by: position == 0 ? change : -change)
                     setState(state, for: screen.id)
                 } else {
@@ -248,22 +248,28 @@ extension WindowManager {
     }
 
     /// `points` along the master/stack split of `layout` (tall: the width, wide: the height),
-    /// as the share of `area` the ratio counts in.
-    static func ratioShare(of points: CGFloat, in area: CGRect, layout: LayoutKind) -> CGFloat {
-        points / (layout == .tall ? area.width : area.height)
+    /// as the share of the ratio: `Layout.frames` sizes the master as that share of the length
+    /// less the gap (when it fits), so `points` here are as many points there.
+    static func ratioShare(of points: CGFloat, in area: CGRect, layout: LayoutKind, gap: CGFloat) -> CGFloat {
+        let length = layout == .tall ? area.width : area.height
+        let usable = length - Layout.fittingGap(gap, count: 2, length: length)
+        return usable > 0 ? points / usable : 0
     }
 
     /// The new weight for item `index` so that it gains `delta` points along `length`,
-    /// with the other items keeping their weights (and sharing the difference).
+    /// with the other items keeping their weights (and sharing the difference). The gaps are
+    /// the ones `Layout.split` leaves (none when they do not fit), so the points are its points.
     static func weight(at index: Int, of weights: [CGFloat], growingBy delta: CGFloat, length: CGFloat, gap: CGFloat) -> CGFloat {
+        let gap = Layout.fittingGap(gap, count: weights.count, length: length)
         let usable = length - gap * CGFloat(weights.count - 1)
         let total = weights.reduce(0, +)
-        guard total > 0 else { return weights[index] }
+        guard total > 0, usable > 0 else { return weights[index] }
         let others = total - weights[index]
-        let minimum = minimumTileLength
+        let minimum = min(minimumTileLength, usable / CGFloat(weights.count))
         let current = usable * weights[index] / total
         let target = min(usable - minimum * CGFloat(weights.count - 1), max(minimum, current + delta))
-        return max(0.05, target * others / (usable - target))
+        guard others > 0, usable - target > 0 else { return weights[index] }
+        return max(minimumWeight, target * others / (usable - target))
     }
 
     func toggleFloat() {

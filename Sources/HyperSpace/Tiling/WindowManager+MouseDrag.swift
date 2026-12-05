@@ -124,7 +124,7 @@ extension WindowManager {
                 // Shares of the layout's area, as the resize shortcut counts them.
                 let area = area(of: screen)
                 let dragged = state.layout == .tall ? point.x - session.start.x : point.y - session.start.y
-                let delta = Self.ratioShare(of: dragged, in: area, layout: state.layout)
+                let delta = Self.ratioShare(of: dragged, in: area, layout: state.layout, gap: config.gap)
                 state.adjustRatio(by: isMaster ? delta : -delta)
                 setState(state, for: screen.id)
             }

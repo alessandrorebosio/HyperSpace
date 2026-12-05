@@ -48,6 +48,38 @@ import Testing
         #expect(abs(1000 * three / (three + 2) - 840) < 0.001)
     }
 
+    /// The master grows by the points asked for, however many steps: the share counts in the
+    /// length `Layout.frames` sizes the master from (less the gap), so nothing drifts.
+    @Test func ratioResizeDoesNotDrift() {
+        let area = CGRect(x: 0, y: 0, width: 1000, height: 600)
+        func master(_ ratio: CGFloat) -> CGFloat { Layout.frames(.tall, weights: [1, 1], in: area, gap: 10, ratio: ratio)[0].width }
+        var ratio: CGFloat = 0.5
+        let start = master(ratio)
+        for _ in 0..<10 { ratio += WindowManager.ratioShare(of: 10, in: area, layout: .tall, gap: 10) }
+        #expect(master(ratio) == start + 100)
+        for _ in 0..<10 { ratio -= WindowManager.ratioShare(of: 10, in: area, layout: .tall, gap: 10) }
+        #expect(master(ratio) == start)
+        // Wide: along the height.
+        #expect(WindowManager.ratioShare(of: 59, in: area, layout: .wide, gap: 10) == 0.1)
+    }
+
+    /// A resize moves the tile by the points asked for as `Layout.split` lays it out, back and
+    /// forth, also when the gaps do not fit (`split` leaves them out, so must the resize).
+    @Test func weightResizeMatchesTheSplit() {
+        func widths(_ weights: [CGFloat], length: CGFloat, gap: CGFloat) -> [CGFloat] {
+            Layout.split(CGRect(x: 0, y: 0, width: length, height: 100), weights: weights, horizontally: true, gap: gap).map(\.width)
+        }
+        var weights: [CGFloat] = [1, 1, 1]
+        let start = widths(weights, length: 1020, gap: 10)
+        for _ in 0..<5 { weights[1] = WindowManager.weight(at: 1, of: weights, growingBy: 20, length: 1020, gap: 10) }
+        #expect(abs(widths(weights, length: 1020, gap: 10)[1] - (start[1] + 100)) <= 1)
+        for _ in 0..<5 { weights[1] = WindowManager.weight(at: 1, of: weights, growingBy: -20, length: 1020, gap: 10) }
+        #expect(abs(widths(weights, length: 1020, gap: 10)[1] - start[1]) <= 1)
+        // 3 tiles in 300 points with gaps of 150: no gaps, 100 points each; +10 → 110.
+        let tight = WindowManager.weight(at: 0, of: [1, 1, 1], growingBy: 10, length: 300, gap: 150)
+        #expect(abs(widths([tight, 1, 1], length: 300, gap: 150)[0] - 110) <= 1)
+    }
+
     /// Same-size windows; the ones before the focused one on the left edge, after it on the right.
     @Test func accordion() {
         let middle = Layout.frames(.accordion, weights: [1, 1, 1], in: area, gap: 10, ratio: 0.5, focused: 1, peek: 30)

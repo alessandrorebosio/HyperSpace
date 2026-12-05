@@ -115,13 +115,16 @@ final class WindowManager {
     /// The same for frames that only have to be told apart roughly (a window covering a whole
     /// display, a floating window already where it should be).
     static let looseTolerance: CGFloat = 2
-    /// For this long after we move a window, the moves it reports are ours (or the app's
-    /// answer to ours), not the user's.
-    static let ownMoveSettle: TimeInterval = 0.5
-    /// How long the displays read last are good for outside a command: bursts of events (every
-    /// focus change asks) read them once. A display change drops them at once; this only
-    /// bounds how late a change with no notification (the Dock resized) is seen.
-    static let screensLifetime: TimeInterval = 1
+    /// The least share of a split resizing leaves a window or column (a weight, against the
+    /// others' total): it never vanishes from its split.
+    static let minimumWeight: CGFloat = 0.05
+    /// A window showing no more than this many points across (or down) on every display, or
+    /// less than `parkedShare` of itself, is parked: out of view but for a sliver.
+    static let parkedSliver: CGFloat = 40
+    static let parkedShare: CGFloat = 0.1
+    /// How far (as a share of each dimension) a size an app took may be from the one asked
+    /// for and still be its sizing steps (a terminal's character cells), not a refusal.
+    static let nearFitShare: CGFloat = 0.1
 
     /// How many times an app that cannot be watched yet (still launching) is tried again.
     static let watchAttempts = 20
@@ -130,6 +133,15 @@ final class WindowManager {
 
     /// The waits of the window manager, in seconds.
     enum Delay {
+        /// For this long after we move a window, the moves it reports are ours (or the app's
+        /// answer to ours), not the user's.
+        static let ownMoveSettle: TimeInterval = 0.5
+        /// How long the displays read last are good for outside a command: bursts of events (every
+        /// focus change asks) read them once. A display change drops them at once; this only
+        /// bounds how late a change with no notification (the Dock resized) is seen.
+        static let screensLifetime: TimeInterval = 1
+        /// On quit, the longest the writes bringing parked windows back are waited for.
+        static let quitFlush: TimeInterval = 1.5
         /// Bursts of events become one retile.
         static let retile: TimeInterval = 0.03
         /// Between two looks at the mouse buttons while a window moved by hand is still held.
@@ -225,7 +237,7 @@ final class WindowManager {
         let now = ProcessInfo.processInfo.systemUptime
         let screens: [ScreenInfo]
         // Only while running: stopped, nothing tells when the displays change.
-        if running, let read = screensRead, now - read.at < Self.screensLifetime {
+        if running, let read = screensRead, now - read.at < Delay.screensLifetime {
             screens = read.screens
         } else {
             screens = ScreenInfo.current(leavingOut: displayMonitor.absent)
@@ -235,7 +247,7 @@ final class WindowManager {
         return screens
     }
 
-    /// The displays as read last and when (see `screensLifetime`); nil after a display change.
+    /// The displays as read last and when (see `Delay.screensLifetime`); nil after a display change.
     var screensRead: (screens: [ScreenInfo], at: TimeInterval)?
 
     func currentBounds() -> [CGWindowID: CGRect] {
@@ -660,8 +672,7 @@ final class WindowManager {
 
     /// `current`, when known, lets a move within a display skip the writes it does not need.
     func setFrame(_ window: ManagedWindow, _ frame: CGRect, from current: CGRect? = nil, screens: [ScreenInfo]? = nil) {
-        window.movedByUs = Date()
-        window.moves.withLock { $0 += 1 }
+        window.noteOwnMove()
         let sameDisplay = current.map { Self.sameDisplay($0, frame, screens ?? currentScreens()) } ?? false
         let steps = Self.frameSteps(from: current, to: frame, sameDisplay: sameDisplay)
         guard !steps.isEmpty else { return }
