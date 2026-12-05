@@ -17,7 +17,7 @@ final class KeyboardRemapper {
         let builtIn: Bool
     }
 
-    /// Called after a keyboard is connected or the Mac wakes.
+    /// Called after a keyboard is connected or unplugged, or the Mac wakes.
     var onKeyboardsChanged: (() -> Void)?
 
     private let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
@@ -105,9 +105,10 @@ final class KeyboardRemapper {
         } as NSArray
     }
 
-    /// The HID service client shows up shortly after the IOKit registry entry: one look soon
-    /// and one later. A keyboard is several services and every HID device matches, so a burst
-    /// of them (a hub plugged in, a wake) is one pair of looks, not one pair each.
+    /// The HID service client shows up (or goes) shortly after the IOKit registry entry: one
+    /// look soon and one later. A keyboard is several services and every HID device matches, so
+    /// a burst of them (a hub plugged in or out, a wake) is one pair of looks, not one pair each.
+    /// A keyboard unplugged only leaves the list: `sync` writes to the keyboards still there.
     private func keyboardsChanged() {
         for debouncer in resyncDebouncers {
             debouncer.schedule { [weak self] in
