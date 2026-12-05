@@ -8,12 +8,14 @@ final class ActionRunner {
     /// Turns tiling on or off the way the menu bar does: saved in the config.
     private let toggleTiling: () -> Void
     private let overview: WorkspaceOverview
+    private let mouseDPI: MouseDPI
     private var children: Set<Process> = []
 
-    init(windowManager: WindowManager, overview: WorkspaceOverview, reload: @escaping () -> Void,
-         toggleTiling: @escaping () -> Void) {
+    init(windowManager: WindowManager, overview: WorkspaceOverview, mouseDPI: MouseDPI,
+         reload: @escaping () -> Void, toggleTiling: @escaping () -> Void) {
         self.windowManager = windowManager
         self.overview = overview
+        self.mouseDPI = mouseDPI
         self.reload = reload
         self.toggleTiling = toggleTiling
     }
@@ -47,7 +49,7 @@ final class ActionRunner {
         case .scratchpad(let app): windowManager.toggleScratchpad(app: app)
         case .moveToScratchpad(let app): windowManager.moveToScratchpad(app: app)
         case .workspaceOverview: overview.toggle()
-        case .dpi(let step): MouseDPI.shared.perform(step)
+        case .dpi(let step): mouseDPI.perform(step)
         }
     }
 

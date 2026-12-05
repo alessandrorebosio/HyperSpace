@@ -546,16 +546,15 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
 
 /// The status Settings shows: the permission first, then a config error.
 @Suite struct SettingsHealthTests {
-    /// A login item error is not part of it.
-    @Test func settingsHealth() {
-        #expect(GeneralModel.health(accessibilityGranted: false, configProblem: true).text == Permissions.missingShort)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: true).text == "Needs attention")
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: false).text == "Running")
-    }
-
-    @Test func healthIsAValueWithItsWords() {
-        #expect(GeneralModel.health(accessibilityGranted: false, configProblem: true) == .permissionMissing)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: true) == .configProblem)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: false) == .running)
+    /// Each state with its words. A login item error is not part of it.
+    @Test(arguments: [
+        (false, true, GeneralModel.Health.permissionMissing, Permissions.missingShort),
+        (true, true, .configProblem, "Needs attention"),
+        (true, false, .running, "Running"),
+    ])
+    func health(granted: Bool, configProblem: Bool, expected: GeneralModel.Health, words: String) {
+        let health = GeneralModel.health(accessibilityGranted: granted, configProblem: configProblem)
+        #expect(health == expected)
+        #expect(health.text == words)
     }
 }

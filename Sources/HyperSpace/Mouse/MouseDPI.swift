@@ -2,11 +2,6 @@ import AppKit
 import IOKit.hid
 import os
 
-extension Notification.Name {
-    /// The DPI presets, the active one or the mice found changed (main thread).
-    static let mouseDPIChanged = Notification.Name("HyperSpace.mouseDPIChanged")
-}
-
 /// A move between the DPI presets: the `dpi` action.
 enum DPIStep: Equatable {
     case next, previous
@@ -33,7 +28,8 @@ enum DPIStep: Equatable {
 /// All device I/O is on `work` (one request at a time, each waiting for its reply); the
 /// reports come in on `reports`. With no presets the mice are found but never written to.
 final class MouseDPI {
-    static let shared = MouseDPI()
+    /// The DPI presets, the active one or the mice found changed (main thread).
+    static let didChange = Notification.Name("HyperSpace.mouseDPIDidChange")
 
     /// A mouse whose DPI can be set.
     struct Mouse: Equatable {
@@ -130,7 +126,7 @@ final class MouseDPI {
     /// by the reports queue.
     private let buttons = OSAllocatedUnfairLock<[ButtonSource: Bool]>(initialState: [:])
 
-    private init() {}
+    init() {}
 
     // MARK: - Pure
 
@@ -164,7 +160,7 @@ final class MouseDPI {
         active = Self.activePreset(saved: UserDefaults.standard.integer(forKey: Self.activeKey), count: presets.count)
         if changed {
             push()
-            NotificationCenter.default.post(name: .mouseDPIChanged, object: self)
+            NotificationCenter.default.post(name: Self.didChange, object: self)
         }
     }
 
@@ -181,7 +177,7 @@ final class MouseDPI {
         active = index
         UserDefaults.standard.set(index, forKey: Self.activeKey)
         push()
-        NotificationCenter.default.post(name: .mouseDPIChanged, object: self)
+        NotificationCenter.default.post(name: Self.didChange, object: self)
     }
 
     var debugLine: String {
@@ -502,7 +498,7 @@ final class MouseDPI {
         DispatchQueue.main.async { [self] in
             guard self.mice != mice else { return }
             self.mice = mice
-            NotificationCenter.default.post(name: .mouseDPIChanged, object: self)
+            NotificationCenter.default.post(name: Self.didChange, object: self)
         }
     }
 }

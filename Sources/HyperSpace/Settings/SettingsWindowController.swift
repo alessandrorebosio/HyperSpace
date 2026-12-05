@@ -81,13 +81,13 @@ struct SettingsModels {
     let tiling: TilingModel
     let general: GeneralModel
 
-    init(remapper: KeyboardRemapper, eventTap: EventTap, actions: GeneralModel.Actions) {
+    init(remapper: KeyboardRemapper, eventTap: EventTap, mouseDPI: MouseDPI, actions: GeneralModel.Actions) {
         // The file is read once for every page. One with a syntax error, or one that cannot be
         // read, shows as empty, every page saying why (nothing can be saved until it is fixed);
         // the fix then loads.
         let (data, config) = ConfigWriter.parseFile(ConfigStore.url)
         keyboard = KeyboardModel(remapper: remapper, eventTap: eventTap, config: config ?? [:])
-        mouse = MouseModel(eventTap: eventTap, config: config ?? [:])
+        mouse = MouseModel(eventTap: eventTap, mouseDPI: mouseDPI, config: config ?? [:])
         trackpad = TrackpadModel(config: config ?? [:])
         tiling = TilingModel(eventTap: eventTap, config: config ?? [:])
         general = GeneralModel(actions: actions)
@@ -289,6 +289,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let remapper: KeyboardRemapper
     private let eventTap: EventTap
+    private let mouseDPI: MouseDPI
     private let actions: GeneralModel.Actions
     private var window: NSWindow?
     private var models: SettingsModels?
@@ -296,15 +297,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var shownURL = ConfigStore.url
     private var observers: [NSObjectProtocol] = []
 
-    init(remapper: KeyboardRemapper, eventTap: EventTap, actions: GeneralModel.Actions) {
+    init(remapper: KeyboardRemapper, eventTap: EventTap, mouseDPI: MouseDPI, actions: GeneralModel.Actions) {
         self.remapper = remapper
         self.eventTap = eventTap
+        self.mouseDPI = mouseDPI
         self.actions = actions
     }
 
     func show() {
         if window == nil {
-            let models = SettingsModels(remapper: remapper, eventTap: eventTap, actions: actions)
+            let models = SettingsModels(remapper: remapper, eventTap: eventTap, mouseDPI: mouseDPI, actions: actions)
             let navigation = SettingsNavigation()
             navigation.onSwitch = { [weak self] in self?.models?.stopCaptures() }
             let root = SettingsRoot(navigation: navigation, models: models)

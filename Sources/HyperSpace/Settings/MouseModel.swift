@@ -68,6 +68,7 @@ final class MouseModel: ObservableObject, RuleListModel {
     /// The cap being recorded: its own object, so starting or ending a capture redraws the
     /// rows, not the page.
     let capture: FieldCapture<Field>
+    private let mouseDPI: MouseDPI
 
     /// What the page writes, as loaded: each part is written only once it differs.
     struct Snapshot {
@@ -83,14 +84,15 @@ final class MouseModel: ObservableObject, RuleListModel {
     static let duplicateWarning = "Another mapping uses the same button and modifiers"
 
     /// `config`: the file as `ConfigWriter.readIfValid()` returns it.
-    init(eventTap: EventTap, config: [String: Any]) {
+    init(eventTap: EventTap, mouseDPI: MouseDPI, config: [String: Any]) {
+        self.mouseDPI = mouseDPI
         capture = FieldCapture(recorder: ShortcutRecorder(eventTap: eventTap))
         // A capture that ends with nothing recorded: a mapping left incomplete goes (it was
         // never saved), except the one whose action is recorded next.
         capture.onEnd = { [weak self] next in self?.captureEnded(next: next) }
         load(config)
         refreshDPI()
-        dpiObserver = NotificationObserver(.mouseDPIChanged) { [weak self] _ in
+        dpiObserver = NotificationObserver(MouseDPI.didChange) { [weak self] _ in
             self?.refreshDPI()
         }
     }
@@ -107,8 +109,8 @@ final class MouseModel: ObservableObject, RuleListModel {
     // MARK: - DPI
 
     private func refreshDPI() {
-        assignIfChanged(MouseDPI.shared.mice, to: &dpiMice)
-        assignIfChanged(MouseDPI.shared.active, to: &activeDPIPreset)
+        assignIfChanged(mouseDPI.mice, to: &dpiMice)
+        assignIfChanged(mouseDPI.active, to: &activeDPIPreset)
     }
 
     /// What the presets step by: the first mouse's step, else 50.
@@ -176,7 +178,7 @@ final class MouseModel: ObservableObject, RuleListModel {
 
     /// Makes preset `index` the one in use now (it is not part of the file).
     func useDPIPreset(_ index: Int) {
-        MouseDPI.shared.select(index)
+        mouseDPI.select(index)
     }
 
     /// A new preset: 800 for the first, then twice the last one, within `bounds`.

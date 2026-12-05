@@ -37,7 +37,7 @@ enum SettingsSnapshot {
         // The models, built the way the settings window builds them, with nothing behind them.
         let windowManager = WindowManager()
         let eventTap = EventTap(drag: DragController(windowManager: windowManager), onAction: { _ in }, onOverview: { _ in })
-        let models = SettingsModels(remapper: KeyboardRemapper(), eventTap: eventTap,
+        let models = SettingsModels(remapper: KeyboardRemapper(), eventTap: eventTap, mouseDPI: MouseDPI(),
                                     actions: GeneralModel.Actions(openConfig: {}, relocateConfig: { _, _ in }, configProblem: { nil }))
 
         var failures = 0

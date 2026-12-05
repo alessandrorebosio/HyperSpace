@@ -92,7 +92,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // An empty name would read "Workspace ": the app's name instead, as without the bar.
         var parts = [workspace.flatMap { $0.isEmpty ? nil : "Workspace \($0)" } ?? "HyperSpace"]
         if locked { parts.append("keyboard locked") }
-        if problem { parts.append("needs attention") }
+        if problem { parts.append(Wording.needsAttention.lowercased()) }
         return parts.joined(separator: ", ")
     }
 
@@ -124,7 +124,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard let button = item.button else { return }
         let problem = !problems.isEmpty
         button.appearsDisabled = !tilingEnabled && !problem && !keyboardLocked
-        button.toolTip = tilingEnabled ? "HyperSpace" : "HyperSpace — tiling is off"
+        button.toolTip = tilingEnabled ? "HyperSpace" : "HyperSpace — \(Wording.tilingIsOff)"
         button.attributedTitle = NSAttributedString()
         guard let workspaces else {
             let symbol = keyboardLocked ? "lock" : problem ? Wording.warningSymbol : "square.grid.2x2"
@@ -243,7 +243,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let settings = Self.item(Wording.settings, symbol: "gearshape") { [host] in host.openSettings() }
         settings.keyEquivalent = ","
         menu.addItem(settings)
-        let debug = Self.item("Copy Debug Info", symbol: "doc.on.doc") { [host] in
+        let debug = Self.item(Wording.copyDebugInfo, symbol: "doc.on.doc") { [host] in
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(host.debugInfo(), forType: .string)
         }
