@@ -364,9 +364,19 @@ struct Config {
     static let dpiRange = 50...32000
 
     static func load(from url: URL) throws -> Config {
-        let data = try Data(contentsOf: url)
+        try parse(Data(contentsOf: url))
+    }
+
+    /// The config a file's bytes hold. A key the file does not know is an error too: a typo
+    /// (`"gaps"`) would otherwise leave the default in place without a word.
+    static func parse(_ data: Data) throws -> Config {
         // A blank file is an empty config, as it is for the settings (`ConfigWriter.parseFile`).
         if ConfigWriter.isBlank(data) { return try Config(RawConfig()) }
+        // The keys first: a misspelt required key ("acton") is better named than missing.
+        // Invalid JSON is left to the decoder, which says where.
+        if let json = try? JSONSerialization.jsonObject(with: data), let error = ConfigKeys.file.unknownKey(in: json) {
+            throw error
+        }
         let raw: RawConfig
         do {
             raw = try JSONDecoder().decode(RawConfig.self, from: data)

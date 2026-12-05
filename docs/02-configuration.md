@@ -23,7 +23,7 @@
 - Semantic errors (unknown action, key or layout, rule for a missing workspace, two workspaces with the same name, too many combinations…) → a `ConfigError` message.
 - On error the menu bar icon becomes ⚠︎ (and is shown even when tiling is off), the top of the menu shows `Config error: …` (click: opens the file) and **the last valid
   config stays active**. The error clears on the next successful load.
-- **Unknown JSON keys are silently ignored** (plain `Decodable`): a typo such as `"gaps"` instead of `"gap"` produces no error and the default applies.
+- **An unknown key is an error**, wherever it is, so that a typo does not leave the default in place without a word: `unknown key 'keybaord'` at the top, `tiling: unknown key 'gaps'`, `keyboard.bindings[2]: unknown key 'acton'`. The keys known are those of [Full structure](#full-structure) (`ConfigKeys`, which also gives the order Settings writes them in); a trackpad corner other than the four is reported by its own message (below). A key set to `null` is known, and a value of the wrong kind gets the decoder's message (`keyboard: expected an object`). Settings keeps an unknown key it finds in a section (see *Edits from the UI*), so the error stays until the key is fixed or removed.
 - A repeated binding (same key and modifiers) is not an error: **the last one wins**. Compile order: `keyboard.bindings` in order first, then workspace shortcuts (`switch`, `move`),
   which therefore win over an identical binding.
 
@@ -39,6 +39,7 @@
   "mouse": {
     "reverseScroll": false,
     "dragModifier": "ctrl+alt",
+    "dpi": [ 800, 1600, 3200 ],
     "buttons": [ { "button": 3, "modifiers": "", "action": "navigate back" } ]
   },
   "trackpad": {

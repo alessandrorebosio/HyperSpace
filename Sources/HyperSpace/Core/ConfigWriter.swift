@@ -92,7 +92,7 @@ enum ConfigWriter {
 
     /// The file's text for `root` (apart from the write, what `update` saves).
     static func text(for root: [String: Any]) -> String {
-        format(root, depth: 0) + "\n"
+        format(root, schema: .file, depth: 0) + "\n"
     }
 
     /// `update` for the settings pages: the error message, or nil when saved.
@@ -105,47 +105,42 @@ enum ConfigWriter {
         }
     }
 
-    private static let keyOrder = [
-        "keyboard", "mouse", "trackpad", "tiling",
-        "hyperKey", "remap", "bindings",
-        "keys", "from", "to", "button", "modifiers", "action",
-        "reverseScroll", "dragModifier", "dpi", "buttons",
-        "edgeSliders", "leftEdge", "rightEdge", "topEdge", "bottomEdge", "corners", "topLeft", "topRight", "bottomLeft", "bottomRight",
-        "enabled", "layout", "gap", "padding", "masterRatio", "accordionPadding", "mouseFollowsFocus", "scratchpad", "floating", "floatingWindows", "workspaces", "assign",
-        "name", "switch", "move", "display", "app", "title", "workspace",
-    ]
-
-    private static func rank(_ key: String, depth: Int) -> Int {
-        // Inside a remap rule "keyboard" is the target and reads best last.
+    /// Where a key goes among its siblings: in the order of `ConfigKeys`, then the keys it does
+    /// not know, alphabetically.
+    private static func rank(_ key: String, in schema: ConfigKeys?, depth: Int) -> Int {
+        // Inside a remap rule "keyboard" is the target and reads best last, after unknown keys too.
         if key == "keyboard" && depth > 0 { return 999 }
-        return keyOrder.firstIndex(of: key) ?? 500
+        return schema?.keys.firstIndex(of: key) ?? 500
     }
 
-    private static func sortedKeys(_ dict: [String: Any], depth: Int) -> [String] {
-        dict.keys.sorted { (rank($0, depth: depth), $0) < (rank($1, depth: depth), $1) }
+    private static func sortedKeys(_ dict: [String: Any], schema: ConfigKeys?, depth: Int) -> [String] {
+        dict.keys.sorted { (rank($0, in: schema, depth: depth), $0) < (rank($1, in: schema, depth: depth), $1) }
     }
 
     private static func isScalar(_ value: Any) -> Bool {
         !(value is [Any]) && !(value is [String: Any])
     }
 
-    private static func format(_ value: Any, depth: Int, inArray: Bool = false) -> String {
+    /// `schema`: what `value` is in the file; nil under a key `ConfigKeys` does not know.
+    private static func format(_ value: Any, schema: ConfigKeys?, depth: Int, inArray: Bool = false) -> String {
         let pad = String(repeating: "  ", count: depth)
         let inner = String(repeating: "  ", count: depth + 1)
 
         if let dict = value as? [String: Any] {
             if dict.isEmpty { return "{}" }
-            let keys = sortedKeys(dict, depth: depth)
+            let keys = sortedKeys(dict, schema: schema, depth: depth)
             // Flat objects (a binding, a remap rule) stay on one line.
             if inArray, dict.values.allSatisfy(isScalar) {
                 return "{ " + keys.map { "\(scalar($0)): \(scalar(dict[$0]!))" }.joined(separator: ", ") + " }"
             }
-            let body = keys.map { "\(inner)\(scalar($0)): \(format(dict[$0]!, depth: depth + 1))" }
+            let body = keys.map { "\(inner)\(scalar($0)): \(format(dict[$0]!, schema: schema?.child($0), depth: depth + 1))" }
             return "{\n" + body.joined(separator: ",\n") + "\n\(pad)}"
         }
         if let array = value as? [Any] {
             if array.isEmpty { return "[]" }
-            let body = array.map { "\(inner)\(format($0, depth: depth + 1, inArray: true))" }
+            var element: ConfigKeys?
+            if case .list(let entry) = schema { element = entry }
+            let body = array.map { "\(inner)\(format($0, schema: element, depth: depth + 1, inArray: true))" }
             return "[\n" + body.joined(separator: ",\n") + "\n\(pad)]"
         }
         return scalar(value)
