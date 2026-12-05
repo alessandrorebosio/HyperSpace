@@ -305,7 +305,8 @@ final class EventTap {
         return value.lines(now: DispatchTime.now().uptimeNanoseconds)
     }
 
-    private func installTap(mask newMask: CGEventMask) {
+    /// Tap thread: takes the tap down, if there is one.
+    private func removeTap() {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
@@ -313,6 +314,10 @@ final class EventTap {
         if let source { CFRunLoopRemoveSource(runLoop, source, .commonModes) }
         tap = nil
         source = nil
+    }
+
+    private func installTap(mask newMask: CGEventMask) {
+        removeTap()
         mask = newMask
         guard newMask != 0 else {
             // No tap needed any more: none is missing either.
@@ -358,13 +363,31 @@ final class EventTap {
         }
     }
 
+    /// Tap thread: the system would not switch `port` back on (the Accessibility grant was
+    /// withdrawn, say): without this the tap would stay installed and dead, every shortcut
+    /// gone with no word. It is taken down, reported unavailable and made again every
+    /// `tapRetryInterval`, as when it cannot be made at first. Done after the callback that
+    /// saw it returns, not while the port is delivering its event.
+    private func replaceRefusedTap(_ port: CFMachPort) {
+        log.error("event tap could not be switched back on: made again")
+        onTapThread { [self] in
+            // Already replaced meanwhile (a new config), or back on after all.
+            guard tap === port, !CGEvent.tapIsEnabled(tap: port) else { return }
+            removeTap()
+            tapCreation(failed: true)
+        }
+    }
+
     fileprivate func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             counters.disabled.add(at: DispatchTime.now().uptimeNanoseconds)
             log.info("event tap switched off by the system (\(type == .tapDisabledByTimeout ? "timeout" : "user input", privacy: .public)): switched back on")
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                if !CGEvent.tapIsEnabled(tap: tap) { replaceRefusedTap(tap) }
+            }
             // Events were missed meanwhile: the mouse-up of a drag perhaps, or the key-up of a
             // combination's key, whose modifiers would stay on every event after.
             resetTransientState(mouse: true, holds: false)
@@ -509,17 +532,7 @@ final class EventTap {
     /// scrolling and keep the system "natural" direction.
     private func reverseScrollIfNeeded(_ event: CGEvent) {
         guard config.reverseScroll, event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0 else { return }
-        // Every delta is read before any is written: setting the line delta may make the
-        // system work the other two out again, and those would then be reversed twice.
-        let lines = (event.getIntegerValueField(.scrollWheelEventDeltaAxis1), event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
-        let points = (event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
-        let fixed = (event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1), event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2))
-        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -lines.0)
-        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: -lines.1)
-        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: -fixed.0)
-        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: -fixed.1)
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -points.0)
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: -points.1)
+        ScrollDeltas(event).reversed.write(to: event)
     }
 
     private func beginDrag(_ event: CGEvent, mode: DragMode) -> Bool {
@@ -531,6 +544,42 @@ final class EventTap {
 
     private func dispatch(_ action: Action) {
         Self.onMain(onAction, action)
+    }
+}
+
+/// The three deltas of a scroll wheel event, by axis (1 vertical, 2 horizontal): in lines,
+/// in points and in fixed-point lines. All are read before any is written: setting the line
+/// delta may make the system work the other two out again, and those would then be reversed
+/// twice.
+struct ScrollDeltas: Equatable {
+    var lines: (Int64, Int64)
+    var points: (Int64, Int64)
+    var fixed: (Double, Double)
+
+    /// The same scroll, the other way.
+    var reversed: ScrollDeltas {
+        ScrollDeltas(lines: (-lines.0, -lines.1), points: (-points.0, -points.1), fixed: (-fixed.0, -fixed.1))
+    }
+
+    static func == (a: ScrollDeltas, b: ScrollDeltas) -> Bool {
+        a.lines == b.lines && a.points == b.points && a.fixed == b.fixed
+    }
+}
+
+extension ScrollDeltas {
+    init(_ event: CGEvent) {
+        self.init(lines: (event.getIntegerValueField(.scrollWheelEventDeltaAxis1), event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
+                  points: (event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1), event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)),
+                  fixed: (event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1), event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)))
+    }
+
+    func write(to event: CGEvent) {
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: lines.0)
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: lines.1)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: fixed.0)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: fixed.1)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: points.0)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: points.1)
     }
 }
 
