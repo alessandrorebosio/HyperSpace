@@ -160,7 +160,8 @@ private struct DPIDevicesRow: View {
     }
 }
 
-/// One preset: its DPI, a stepper, whether it is in use, and its remove button.
+/// One preset: whether it is in use (a round selector, like a radio button: a click on it or
+/// on the row's title makes it the one in use), its DPI with a stepper, and its remove button.
 private struct DPIPresetRow: View {
     let model: MouseModel
     let index: Int
@@ -169,25 +170,29 @@ private struct DPIPresetRow: View {
 
     var body: some View {
         HStack(spacing: Metrics.rowGap) {
-            Text("Preset \(index + 1)")
-            Spacer(minLength: Metrics.rowGap)
+            Button {
+                model.useDPIPreset(index)
+            } label: {
+                HStack(spacing: Metrics.ruleSpacing) {
+                    Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(active ? Color.accentColor : Color.secondary)
+                        .frame(width: RemoveButton.width, height: RemoveButton.width)
+                    Text("Preset \(index + 1)").foregroundStyle(Color.primary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(active ? "In use" : "Use this preset")
+            .accessibilityLabel("Preset \(index + 1), \(value) DPI")
+            .accessibilityValue(active ? "in use" : "")
+            .accessibilityAddTraits(active ? .isSelected : [])
             Text(verbatim: "\(value) DPI").monospacedDigit()
-            Stepper("Preset \(index + 1)", value: Binding(get: { value }, set: { model.setDPIPreset($0, at: index) }),
+            // A new value makes the preset the one in use: the mouse takes it at once.
+            Stepper("Preset \(index + 1)", value: Binding(get: { value }, set: { model.setDPIPreset($0, at: index, use: true) }),
                     in: model.dpiBounds, step: model.dpiStep)
                 .labelsHidden()
                 .accessibilityValue("\(value) DPI")
-            if active {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 44)
-                    .help("In use")
-                    .accessibilityLabel("Preset \(index + 1) in use")
-            } else {
-                Button("Use") { model.useDPIPreset(index) }
-                    .controlSize(.small)
-                    .frame(width: 44)
-                    .accessibilityLabel("Use preset \(index + 1)")
-            }
             RemoveButton(what: "preset \(index + 1)") { model.removeDPIPreset(at: index) }
         }
     }

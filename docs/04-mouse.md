@@ -65,7 +65,7 @@ Up to **5** DPI values (each 50–32000). With presets, HyperSpace sets the acti
 - **Only with a mouse found**: Settings shows the presets and *Add Preset* only while a mouse that takes them is connected (otherwise *No Logitech mouse found*), and the `dpi` action does nothing (no indicator) without one.
 
 - **Switching**: the [`dpi` action](05-actions.md#mouse-system-and-media) — `dpi next`, `dpi previous`, `dpi <n>` — bound to a mouse button (*Pointer Speed* in the ready-made actions), a shortcut (*Shortcuts → Mouse*) or a trackpad corner. A small panel shows the DPI and which preset it is for a second.
-- **The active preset** is not in the file: it is remembered in the app's defaults (`mouseDPIPreset`), so it survives restarts; Settings shows it with a check, and *Use* picks another one.
+- **The active preset** is not in the file: it is remembered in the app's defaults (`mouseDPIPreset`), so it survives restarts; Settings shows it with a check in front of it; a click on another preset's circle or title makes that one the active preset, and so does changing a preset's value (the mouse takes it at once).
 - **Values the mouse cannot take** are rounded to the nearest it can (the Logitech Lift: 400–4000 in steps of 100), as its `getSensorDpiList` reports.
 - **Mice without onboard memory** (most of the MX and Lift range) keep only the DPI they were last given, and may lose it when switched off: the preset is set again when the receiver reports the mouse connected (HID++ notice `0x41`), when a receiver or a Bluetooth mouse appears, and 3 s after the Mac wakes.
 - Logi Options+ sets the DPI too: with both, the last one to write wins.

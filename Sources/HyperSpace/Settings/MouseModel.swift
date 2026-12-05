@@ -107,8 +107,10 @@ final class MouseModel: ObservableObject, FileBackedModel {
         edit { dpiPresets.append(Self.newPreset(after: dpiPresets, bounds: dpiBounds)) }
     }
 
-    func setDPIPreset(_ value: Int, at index: Int) {
+    /// `use`: it becomes the preset in use too.
+    func setDPIPreset(_ value: Int, at index: Int, use: Bool = false) {
         guard dpiPresets.indices.contains(index), dpiPresets[index] != value else { return }
+        if use { useDPIPreset(index) }
         edit { dpiPresets[index] = value }
     }
 
