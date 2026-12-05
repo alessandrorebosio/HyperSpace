@@ -2,54 +2,6 @@ import AppKit
 import IOKit
 import IOKit.hidsystem
 
-/// Which keyboards a remap rule applies to.
-enum KeyboardTarget: Equatable {
-    case all
-    case builtIn
-    case external
-    /// Case-insensitive substring of the keyboard's product name ("Magic Keyboard", "USB Receiver").
-    case product(String)
-
-    /// The config texts of the generic targets.
-    static let allText = "all"
-    static let builtInText = "builtin"
-    static let externalText = "external"
-
-    init(_ text: String?) {
-        guard let text else { self = .all; return }
-        switch text.lowercased() {
-        case "", Self.allText: self = .all
-        case Self.builtInText, "built-in", "internal": self = .builtIn
-        case Self.externalText: self = .external
-        default: self = .product(text)
-        }
-    }
-
-    /// When several rules remap the same key on a keyboard, the most specific one wins.
-    var specificity: Int {
-        switch self {
-        case .all: return 0
-        case .builtIn, .external: return 1
-        case .product: return 2
-        }
-    }
-
-    func matches(product: String, builtIn: Bool) -> Bool {
-        switch self {
-        case .all: return true
-        case .builtIn: return builtIn
-        case .external: return !builtIn
-        case .product(let name): return product.range(of: name, options: .caseInsensitive) != nil
-        }
-    }
-}
-
-struct RemapRule: Equatable {
-    let from: UInt64
-    let to: UInt64
-    let target: KeyboardTarget
-}
-
 /// Key remapping inside the HID event system, per keyboard.
 ///
 /// Mappings are written as the `UserKeyMapping` property of each keyboard's HID
