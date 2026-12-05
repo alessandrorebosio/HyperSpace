@@ -1,0 +1,89 @@
+import Foundation
+import Testing
+@testable import HyperSpace
+
+/// HID++ requests and replies, the DPI a mouse takes, and the DPI presets of the config.
+@Suite struct MouseDPITests {
+    @Test func requestsAreLongReports() {
+        let request = HIDPP.request(index: 2, featureIndex: 14, function: 3, params: [0, 0x04, 0xB0])
+        #expect(request.count == HIDPP.longReportLength)
+        #expect(Array(request.prefix(7)) == [0x11, 2, 14, 0x30 | HIDPP.softwareID, 0, 0x04, 0xB0])
+        #expect(request.dropFirst(7).allSatisfy { $0 == 0 })
+    }
+
+    @Test func repliesAndErrorsAreMatchedToTheirRequest() {
+        let request = HIDPP.request(index: 2, featureIndex: 14, function: 2, params: [0])
+        let answer: [UInt8] = [0x11, 2, 14, 0x20 | HIDPP.softwareID, 0, 0x03, 0xE8]
+        #expect(HIDPP.reply(to: request, in: answer) == .ok([0, 0x03, 0xE8]))
+        // Another device, another function, or another app's software id: not ours.
+        #expect(HIDPP.reply(to: request, in: [0x11, 1, 14, 0x20 | HIDPP.softwareID, 0]) == nil)
+        #expect(HIDPP.reply(to: request, in: [0x11, 2, 14, 0x30 | HIDPP.softwareID, 0]) == nil)
+        #expect(HIDPP.reply(to: request, in: [0x11, 2, 14, 0x21, 0]) == nil)
+        // HID++ 2.0 error, and a receiver's HID++ 1.0 one (the device is asleep).
+        #expect(HIDPP.reply(to: request, in: [0x11, 2, 0xFF, 14, 0x20 | HIDPP.softwareID, 0x05, 0]) == .error(5))
+        #expect(HIDPP.reply(to: request, in: [0x10, 2, 0x8F, 14, 0x20 | HIDPP.softwareID, HIDPP.ErrorCode.notConnected, 0])
+                == .error(HIDPP.ErrorCode.notConnected))
+    }
+
+    @Test func connectionNotices() {
+        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x01, 0x48, 0x40]) ?? (0, false) == (2, true))
+        #expect(HIDPP.connection(in: [0x10, 2, 0x41, 0x10, 0x41, 0x48, 0x40]) ?? (0, true) == (2, false))
+        #expect(HIDPP.connection(in: [0x11, 2, 0x41, 0x10, 0x01]) == nil)
+        #expect(HIDPP.connection(in: [0x10, 0xFF, 0x41, 0x10, 0x01]) == nil)
+    }
+
+    @Test func aRangeWithAStepIsParsed() throws {
+        // The Logitech Lift: 400 to 4000 in steps of 100 (sensor 0, then 0x0190 0xE064 0x0FA0 0).
+        let range = try #require(DPIRange(listReply: [0, 0x01, 0x90, 0xE0, 0x64, 0x0F, 0xA0, 0, 0]))
+        #expect(range.parts == [.range(low: 400, high: 4000, step: 100)])
+        #expect(range.minimum == 400 && range.maximum == 4000 && range.step == 100)
+        #expect(range.summary == "400–4000 DPI, steps of 100")
+        #expect(range.nearest(1600) == 1600)
+        #expect(range.nearest(1649) == 1600)
+        #expect(range.nearest(1651) == 1700)
+        #expect(range.nearest(100) == 400)
+        #expect(range.nearest(25600) == 4000)
+    }
+
+    @Test func singleValuesAreParsed() throws {
+        let range = try #require(DPIRange(listReply: [0, 0x01, 0x90, 0x03, 0x20, 0x06, 0x40, 0]))
+        #expect(range.parts == [.value(400), .value(800), .value(1600)])
+        #expect(range.step == nil)
+        #expect(range.nearest(1000) == 800)
+        #expect(range.nearest(1300) == 1600)
+        #expect(range.nearest(600) == 400) // a tie goes to the lower one
+        #expect(DPIRange(listReply: [0, 0, 0]) == nil)
+        // A step with no range end after it.
+        #expect(DPIRange(listReply: [0, 0x01, 0x90, 0xE0, 0x64, 0]) == nil)
+    }
+
+    @Test func stepsBetweenPresets() {
+        #expect(DPIStep.next.index(from: 0, count: 3) == 1)
+        #expect(DPIStep.next.index(from: 2, count: 3) == 0)
+        #expect(DPIStep.previous.index(from: 0, count: 3) == 2)
+        #expect(DPIStep.preset(1).index(from: 0, count: 3) == 1)
+        #expect(DPIStep.preset(3).index(from: 0, count: 3) == nil)
+        #expect(DPIStep.next.index(from: 0, count: 0) == nil)
+    }
+
+    @Test func presetsInTheConfig() throws {
+        #expect(try config(#"{"mouse":{"dpi":[800,1600,3200]}}"#).dpiPresets == [800, 1600, 3200])
+        #expect(try config(#"{"mouse":{}}"#).dpiPresets.isEmpty)
+        #expect(throws: ConfigError.self) { try config(#"{"mouse":{"dpi":[400,800,1200,1600,2000,2400]}}"#) }
+        #expect(throws: ConfigError.self) { try config(#"{"mouse":{"dpi":[10]}}"#) }
+    }
+
+    @Test func theDPIAction() throws {
+        #expect(try Action.parse("dpi next") == .dpi(.next))
+        #expect(try Action.parse("dpi previous") == .dpi(.previous))
+        #expect(try Action.parse("dpi 2") == .dpi(.preset(1)))
+        #expect(throws: ConfigError.self) { try Action.parse("dpi 6") }
+        #expect(throws: ConfigError.self) { try Action.parse("dpi") }
+    }
+
+    @Test func aNewPresetDoublesTheLastWithinTheMouseRange() {
+        #expect(MouseModel.newPreset(after: [], bounds: 400...4000) == 800)
+        #expect(MouseModel.newPreset(after: [800], bounds: 400...4000) == 1600)
+        #expect(MouseModel.newPreset(after: [3200], bounds: 400...4000) == 4000)
+    }
+}

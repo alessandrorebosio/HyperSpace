@@ -85,6 +85,7 @@ Every section and key is optional.
 |---|---|---|---|
 | `reverseScroll` | bool | `false` | Reverses only notched wheels (not trackpad/Magic Mouse). |
 | `dragModifier` | string | absent (off) | Modifiers only, e.g. `ctrl+alt`. Empty string = off. |
+| `dpi` | int list | absent (off) | Up to 5 DPI presets (50–32000) for Logitech mice, cycled by the `dpi` action. See [Mouse](04-mouse.md#dpi-presets-dpi). |
 | `buttons[].button` | int | required | **2 to 31** (0 and 1 are left/right click: error). 2 = middle, 3 = back, 4 = forward. |
 | `buttons[].modifiers` | string | `""` | Modifiers only; the mapping applies only with exactly those. |
 | `buttons[].action` | string | required | See [Actions](05-actions.md). |

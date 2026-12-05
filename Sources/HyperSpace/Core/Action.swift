@@ -52,6 +52,8 @@ enum Action: Equatable {
     /// Shows every workspace with its apps and its shortcut while the key is held (a mouse
     /// button shows it until pressed again).
     case workspaceOverview
+    /// The next, previous or n-th DPI preset of the mouse (`mouse.dpi`).
+    case dpi(DPIStep)
 
     /// Whether holding the shortcut repeats the action with the key's autorepeat. Only moves
     /// that make sense in steps do; the rest (launching, toggling, a shell command) run once.
@@ -132,6 +134,16 @@ enum Action: Equatable {
         case "scratchpad": return .scratchpad(arg.isEmpty ? nil : arg)
         case "move-to-scratchpad": return .moveToScratchpad(arg.isEmpty ? nil : arg)
         case "workspace-overview": return .workspaceOverview
+        case "dpi":
+            switch arg.lowercased() {
+            case "next": return .dpi(.next)
+            case "previous": return .dpi(.previous)
+            default:
+                guard let number = Int(arg), (1...Config.maxDPIPresets).contains(number) else {
+                    throw ConfigError("expected next, previous or a preset number from 1 to \(Config.maxDPIPresets) in '\(text)'")
+                }
+                return .dpi(.preset(number - 1))
+            }
         default: throw ConfigError("unknown action '\(text)'")
         }
     }

@@ -40,6 +40,12 @@ final class MouseModel: ObservableObject, FileBackedModel {
 
     @Published private(set) var rules: [Rule] = []
     @Published private(set) var reverseScroll = TapConfig.defaultReverseScroll
+    /// `mouse.dpi`, in the file's order.
+    @Published private(set) var dpiPresets: [Int] = []
+    /// The Logitech mice whose DPI can be set, and the preset in use (`MouseDPI`).
+    @Published private(set) var dpiMice: [MouseDPI.Mouse] = []
+    @Published private(set) var activeDPIPreset = 0
+    private var dpiObserver: NSObjectProtocol?
     /// The cap being recorded: its own object, so starting or ending a capture redraws the
     /// rows, not the page.
     let capture: FieldCapture<Field>
@@ -47,6 +53,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
     /// What the page writes, as loaded: each part is written only once it differs.
     struct Snapshot {
         var reverseScroll: Bool
+        var dpi: [Int]
         /// The complete mappings, in the file's form.
         var buttons: [[String: Any]]
     }
@@ -67,6 +74,58 @@ final class MouseModel: ObservableObject, FileBackedModel {
             applyDeferredReload()
         }
         load(config)
+        refreshDPI()
+        dpiObserver = NotificationCenter.default.addObserver(forName: .mouseDPIChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshDPI()
+        }
+    }
+
+    deinit {
+        if let dpiObserver { NotificationCenter.default.removeObserver(dpiObserver) }
+    }
+
+    // MARK: - DPI
+
+    private func refreshDPI() {
+        assignIfChanged(MouseDPI.shared.mice, to: &dpiMice)
+        assignIfChanged(MouseDPI.shared.active, to: &activeDPIPreset)
+    }
+
+    /// What the presets step by: the first mouse's step, else 50.
+    var dpiStep: Int { dpiMice.first?.range.step ?? 50 }
+
+    /// The DPI the presets can take: the first mouse's, else what the config accepts.
+    var dpiBounds: ClosedRange<Int> {
+        guard let range = dpiMice.first?.range else { return Config.dpiRange }
+        return range.minimum...range.maximum
+    }
+
+    var canAddDPIPreset: Bool { dpiPresets.count < Config.maxDPIPresets }
+
+    func addDPIPreset() {
+        guard canAddDPIPreset else { return }
+        edit { dpiPresets.append(Self.newPreset(after: dpiPresets, bounds: dpiBounds)) }
+    }
+
+    func setDPIPreset(_ value: Int, at index: Int) {
+        guard dpiPresets.indices.contains(index), dpiPresets[index] != value else { return }
+        edit { dpiPresets[index] = value }
+    }
+
+    func removeDPIPreset(at index: Int) {
+        guard dpiPresets.indices.contains(index) else { return }
+        edit { dpiPresets.remove(at: index) }
+    }
+
+    /// Makes preset `index` the one in use now (it is not part of the file).
+    func useDPIPreset(_ index: Int) {
+        MouseDPI.shared.select(index)
+    }
+
+    /// A new preset: 800 for the first, then twice the last one, within `bounds`.
+    static func newPreset(after presets: [Int], bounds: ClosedRange<Int>) -> Int {
+        let value = presets.last.map { $0 * 2 } ?? 800
+        return min(max(value, bounds.lowerBound), bounds.upperBound)
     }
 
     // MARK: - Editing
@@ -115,6 +174,10 @@ final class MouseModel: ObservableObject, FileBackedModel {
             ("Screenshot", "key shift+cmd+5"),
             ("Toggle Full Screen", "key ctrl+cmd+f"),
             ("Lock Screen", "key ctrl+cmd+q"),
+        ]),
+        ("Pointer Speed", [
+            ("Next DPI Preset", "dpi next"),
+            ("Previous DPI Preset", "dpi previous"),
         ]),
         ("Media", [
             ("Play / Pause", "media play_pause"),
@@ -252,6 +315,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
         let mouse = ConfigWriter.section("mouse", of: config)
         let reverse = mouse["reverseScroll"] as? Bool ?? TapConfig.defaultReverseScroll
         assignIfChanged(reverse, to: &reverseScroll)
+        assignIfChanged(mouse["dpi"] as? [Int] ?? [], to: &dpiPresets)
         // In the order of the file: when two rules share a button, the last one wins.
         let entries = mouse["buttons"] as? [[String: Any]] ?? []
         let shown = { (entry: [String: Any]) in entry["button"] is Int && !((entry["action"] as? String) ?? "").isEmpty }
@@ -268,7 +332,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
     }
 
     private var snapshot: Snapshot {
-        Snapshot(reverseScroll: reverseScroll, buttons: rules.filter(\.isComplete).map { rule -> [String: Any] in
+        Snapshot(reverseScroll: reverseScroll, dpi: dpiPresets, buttons: rules.filter(\.isComplete).map { rule -> [String: Any] in
             var entry: [String: Any] = ["button": rule.button ?? 0, "action": rule.action]
             if let invalid = rule.invalidModifiers {
                 entry["modifiers"] = invalid
@@ -287,6 +351,7 @@ final class MouseModel: ObservableObject, FileBackedModel {
         sync.save(current) { root in
             ConfigWriter.amend(&root, section: "mouse") { mouse in
                 mouse.write("reverseScroll", current.reverseScroll, since: old?.reverseScroll)
+                mouse.writeList("dpi", current.dpi, since: old?.dpi)
                 mouse.writeList("buttons", current.buttons, since: old?.buttons)
             }
         }

@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the config error: it goes with the next write that succeeds, not only with a load.
     private var tilingWriteError: String?
     private var config: Config?
+    private let dpiIndicator = DPIIndicator()
 
     /// Opened by macOS at login rather than by the user.
     private var launchedAtLogin = false
@@ -96,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             statusMenu.tapUnavailable = eventTap.isTapUnavailable
         }
+        MouseDPI.shared.onSwitch = { [dpiIndicator] dpi, index, count in dpiIndicator.show(dpi: dpi, index: index, count: count) }
         store.onChange = { [weak self] in self?.apply($0) }
         windowManager.onWorkspaceChange = { [weak self] in
             self?.statusMenu.workspaces = $0
@@ -174,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + (trackpad.isActive
                 ? "; " + (madeEdgeSliders.map { $0.isAvailable ? "\($0.deviceCount) trackpad(s)" : "MultitouchSupport not available" } ?? "not started")
                 : ""))
+        lines.append(MouseDPI.shared.debugLine)
         for problem in statusMenu.problems { lines.append("Problem: \(problem.text)") }
         lines.append(windowManager.debugReport())
         return lines.joined(separator: "\n")
@@ -207,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.config = config
             statusMenu.tilingEnabled = config.tiling.enabled
             remapper.apply(config.remaps)
+            MouseDPI.shared.apply(config.dpiPresets)
             if config.tap.suppressCapsLock { CapsLock.turnOff() }
             if trusted { applyTrusted(config) }
             // Ends a config error only: a missing permission stays reported until it is granted.

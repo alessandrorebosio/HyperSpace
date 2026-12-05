@@ -28,6 +28,8 @@ struct RawConfig: Decodable {
         var reverseScroll: Bool?
         var dragModifier: String?
         var buttons: [Button]?
+        /// DPI presets for Logitech mice (see `MouseDPI`), cycled by the `dpi` action.
+        var dpi: [Int]?
     }
     /// Sliders along the edges of the trackpad, and actions on its corners.
     struct Trackpad: Decodable {
@@ -355,6 +357,11 @@ struct Config {
     var tap = TapConfig()
     var tiling = TilingConfig()
     var trackpad = TrackpadConfig()
+    /// `mouse.dpi`: none leaves the mice alone.
+    var dpiPresets: [Int] = []
+
+    static let maxDPIPresets = 5
+    static let dpiRange = 50...32000
 
     static func load(from url: URL) throws -> Config {
         let data = try Data(contentsOf: url)
@@ -514,6 +521,18 @@ struct Config {
             }
             tap.bindButton(button.button, try Modifiers.parse(button.modifiers ?? ""), try Action.parse(button.action))
         }
+        dpiPresets = try Self.dpiPresets(mouse.dpi ?? [])
+    }
+
+    /// The DPI presets as written, checked: at most `maxDPIPresets`, each in `dpiRange`.
+    static func dpiPresets(_ values: [Int]) throws -> [Int] {
+        guard values.count <= maxDPIPresets else {
+            throw ConfigError("mouse.dpi has at most \(maxDPIPresets) presets (got \(values.count))")
+        }
+        if let wrong = values.first(where: { !dpiRange.contains($0) }) {
+            throw ConfigError("mouse.dpi presets must be between \(dpiRange.lowerBound) and \(dpiRange.upperBound) (got \(wrong))")
+        }
+        return values
     }
 
     /// Fills `tiling` and returns the workspace shortcuts to bind.

@@ -110,6 +110,10 @@ final class TilingModel: FileBackedModel {
             ("Stack windows as an accordion", "accordion"),
             ("Move window to or from the scratchpad", "move-to-scratchpad"),
         ]),
+        ("Mouse", [
+            ("Next DPI preset", "dpi next"),
+            ("Previous DPI preset", "dpi previous"),
+        ]),
     ]
 
     /// Every window-management action with an editable shortcut, in page order: the single

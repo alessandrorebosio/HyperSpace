@@ -18,6 +18,20 @@ struct MouseView: View {
             }
 
             Section {
+                DPIDevicesRow(mice: model.dpiMice, hasPresets: !model.dpiPresets.isEmpty)
+                ForEach(Array(model.dpiPresets.enumerated()), id: \.offset) { index, value in
+                    DPIPresetRow(model: model, index: index, value: value, active: index == model.activeDPIPreset)
+                }
+            } header: {
+                SectionHeader(title: "Pointer Speed (DPI)") {
+                    AddButton(title: "Add Preset") { model.addDPIPreset() }
+                        .disabled(!model.canAddDPIPreset)
+                }
+            } footer: {
+                SectionFooter("Up to \(Config.maxDPIPresets) presets, set on Logitech mice (HID++). Bind Next DPI Preset to a button below or to a shortcut to switch while you work; the mouse gets the preset again when it reconnects.")
+            }
+
+            Section {
                 if model.rules.isEmpty {
                     EmptyRow(symbol: "computermouse", text: "No buttons mapped: each does what the app makes of it")
                 }
@@ -100,5 +114,58 @@ extension MouseModel {
     /// The ready-made actions, grouped for a menu (a mouse button's, a trackpad corner's), built once.
     static let presetGroups = presets.map { group in
         ChoiceGroup(title: group.group, items: group.items.map { (label: $0.name, value: $0.action) })
+    }
+}
+
+/// The mice the presets apply to, or why there are none.
+private struct DPIDevicesRow: View {
+    let mice: [MouseDPI.Mouse]
+    let hasPresets: Bool
+
+    var body: some View {
+        if !hasPresets {
+            EmptyRow(symbol: "computermouse", text: "No presets: the mouse keeps its own DPI")
+        } else if mice.isEmpty {
+            EmptyRow(symbol: "computermouse", text: "No Logitech mouse found (it shows once it connects)")
+        } else {
+            ForEach(Array(mice.enumerated()), id: \.offset) { _, mouse in
+                SettingRow(title: mouse.name, detail: mouse.range.summary) {
+                    Image(systemName: "computermouse").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// One preset: its DPI, a stepper, whether it is in use, and its remove button.
+private struct DPIPresetRow: View {
+    let model: MouseModel
+    let index: Int
+    let value: Int
+    let active: Bool
+
+    var body: some View {
+        HStack(spacing: Metrics.rowGap) {
+            Text("Preset \(index + 1)")
+            Spacer(minLength: Metrics.rowGap)
+            Text(verbatim: "\(value) DPI").monospacedDigit()
+            Stepper("Preset \(index + 1)", value: Binding(get: { value }, set: { model.setDPIPreset($0, at: index) }),
+                    in: model.dpiBounds, step: model.dpiStep)
+                .labelsHidden()
+                .accessibilityValue("\(value) DPI")
+            if active {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44)
+                    .help("In use")
+                    .accessibilityLabel("Preset \(index + 1) in use")
+            } else {
+                Button("Use") { model.useDPIPreset(index) }
+                    .controlSize(.small)
+                    .frame(width: 44)
+                    .accessibilityLabel("Use preset \(index + 1)")
+            }
+            RemoveButton(what: "preset \(index + 1)") { model.removeDPIPreset(at: index) }
+        }
     }
 }

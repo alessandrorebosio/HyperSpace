@@ -81,7 +81,7 @@ In `accordion` and in `monocle` (whose windows cover each other just the same), 
 
 A window floats if any of these holds (rules 2–3: `TilingConfig.floats`):
 
-1. it is **dialog-like** (`AX.isDialogLike`), in any app: a standard window with a close button but no full-screen button and a missing or disabled zoom button, such as the Finder's Empty Trash and Copy progress windows or fixed-size alerts. Windows with no title-bar buttons at all (borderless terminals) still tile;
+1. it is **dialog-like** (`AX.isDialogLike`), in any app: a standard window with a close button but no full-screen button and a missing or disabled zoom button, or a size that cannot be set (not resizable), such as the Finder's Empty Trash and Copy progress windows, the Calculator, System Settings or fixed-size alerts. Windows with no title-bar buttons at all (borderless terminals) still tile;
 2. its bundle id is in `tiling.floating`;
 3. a `floatingWindows` rule matches: `app` (bundle id; absent/empty = any app) and `title` (case-insensitive *substring* of the window title; an empty title never matches);
 4. you toggled it with `float` (a user override: it wins over the rules and is saved in `workspaces.json`, so it survives restarts).
@@ -96,7 +96,8 @@ A window floats if any of these holds (rules 2–3: `TilingConfig.floats`):
 
 - Title rules are applied when the window is tracked and again on every **title change** (many windows get their title a moment after opening), unless the window has a user override.
 - On a config reload, rules are re-evaluated for all windows without a user override.
-- Floating windows are not moved by the layout. When their workspace is hidden they are parked like tiled ones; when the workspace comes back, they return to their frame (or, if their frame was on another display, take the same place and size relative to the display now showing the workspace).
+- A floating window **opened** while HyperSpace runs (a dialog, a window that cannot be resized, a window of a floating rule) comes up **in the middle of the display** showing its workspace, the first time a retile finds it on screen (`centersWhenShown`). Windows already open when HyperSpace starts, windows found again after a restart, scratchpad windows, and windows made floating later (`float`, a title that changes) keep their place.
+- Floating windows are not moved by the layout otherwise. When their workspace is hidden they are parked like tiled ones; when the workspace comes back, they return to their frame (or, if their frame was on another display, take the same place and size relative to the display now showing the workspace).
 - In *Settings → Window Rules → Floating*: an app with no title = all its windows; "Any app" with a title = title rule for every app.
 
 ## Dialogs

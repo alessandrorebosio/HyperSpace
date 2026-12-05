@@ -54,7 +54,7 @@ final class SettingsNavigation: ObservableObject {
         var summary: String {
             switch self {
             case .keyboard: return "Remap keys, on every keyboard or just one, and lock the keyboard to clean it."
-            case .mouse: return "Give extra mouse buttons an action and choose the scroll direction."
+            case .mouse: return "Give extra mouse buttons an action, choose the scroll direction and the DPI presets."
             case .trackpad: return "Slide along the edges for the volume, the brightness or seeking; double-tap a corner to run an action."
             case .tiling: return "How windows are arranged on each display."
             case .workspaces: return "Virtual workspaces, their shortcuts and the apps that open in each."

@@ -46,6 +46,7 @@ final class ActionRunner {
         case .scratchpad(let app): windowManager.toggleScratchpad(app: app)
         case .moveToScratchpad(let app): windowManager.moveToScratchpad(app: app)
         case .workspaceOverview: overview.toggle()
+        case .dpi(let step): MouseDPI.shared.perform(step)
         }
     }
 
