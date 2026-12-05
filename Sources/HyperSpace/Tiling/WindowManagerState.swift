@@ -25,6 +25,16 @@ struct FocusState {
     var heldDisplay: CGDirectDisplayID?
     /// Counts focus requests, so a retry of an old one gives up.
     var request = 0
+    /// The user's last click on a window or on the desktop (see `noteClick`).
+    var click: UserClick?
+}
+
+/// A click of the user's on a window (or on the desktop: the Finder's, no window), to tell
+/// the focus change it causes from an old one its app reports first.
+struct UserClick {
+    let at: Date
+    let pid: pid_t
+    let window: CGWindowID?
 }
 
 /// A modifier-drag: the window it moves or resizes, and the writes on their way to its app.

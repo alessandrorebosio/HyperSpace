@@ -59,6 +59,8 @@ final class WindowManager {
     var screenStates: [String: ScreenState] = [:]
     private var workspaceObservers: [NSObjectProtocol] = []
     private var screenObserver: NSObjectProtocol?
+    /// Sees the user's clicks (see `noteClick`).
+    private var clickMonitor: Any?
     /// Bursts of events become one retile, one focus lookup, one snap-back check, one save.
     private let retileCoalescer = Coalescer(delay: Delay.retile)
     let focusCoalescer = Coalescer()
@@ -157,6 +159,9 @@ final class WindowManager {
         static let focusIgnore: TimeInterval = 0.6
         /// An app that has not come to the front by then is activated and focused once more.
         static let focusRetry: TimeInterval = 0.15
+        /// After a click on a window, another window of its app reported focused (one parked
+        /// in a hidden workspace) is an old focus the app tells first, for this long.
+        static let clickFocus: TimeInterval = 1
         /// Some apps put a new window on screen a moment after announcing it.
         static let newWindowSettle: TimeInterval = 0.25
         /// An app launched less than this ago is still opening (its windows are new ones).
@@ -359,6 +364,12 @@ final class WindowManager {
         }
         displayMonitor.onChange = { [weak self] in self?.displaysChanged() }
         displayMonitor.start()
+        // Clicks in other apps (a global monitor only sees those): the display clicked is where
+        // you work. The ones we post ourselves (the focus anchor's, mouse mappings) are left out.
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let cgEvent = event.cgEvent, !cgEvent.isOurs else { return }
+            self?.noteClick(at: cgEvent.location)
+        }
 
         // Window elements use the global AX timeout (6 s by default): an app still busy
         // launching at login must not stall the window manager that long.
@@ -432,6 +443,8 @@ final class WindowManager {
         screenObserver = nil
         displayMonitor.onChange = nil
         displayMonitor.stop()
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         releaseHeldFocus()
         apps.values.forEach { $0.invalidate() }
         apps.removeAll()

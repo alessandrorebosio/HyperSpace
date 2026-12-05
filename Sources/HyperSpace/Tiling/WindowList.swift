@@ -10,6 +10,7 @@ enum WindowList {
         let layer: Int
         let bounds: CGRect
         let owner: String?
+        var pid: pid_t = 0
     }
 
     /// Every window (other Spaces, minimized), or with `onScreenOnly` those on screen on the
@@ -21,13 +22,20 @@ enum WindowList {
             guard let id = info[kCGWindowNumber as String] as? CGWindowID else { return nil }
             let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
             return Entry(id: id, layer: info[kCGWindowLayer as String] as? Int ?? -1, bounds: bounds ?? .null,
-                         owner: info[kCGWindowOwnerName as String] as? String)
+                         owner: info[kCGWindowOwnerName as String] as? String,
+                         pid: info[kCGWindowOwnerPID as String] as? pid_t ?? 0)
         }
     }
 
     /// Ordinary (layer 0) windows on screen on the current Space, front to back.
     static func onScreen() -> [Entry] {
         entries(onScreenOnly: true).filter { $0.layer == 0 && !$0.bounds.isNull }
+    }
+
+    /// Every window on screen on the current Space, of any layer (menus, the Dock, the menu
+    /// bar), front to back; the desktop is left out.
+    static func onScreenAllLayers() -> [Entry] {
+        entries(onScreenOnly: true).filter { !$0.bounds.isNull }
     }
 
     /// The ids of every window that exists, on any Space.
