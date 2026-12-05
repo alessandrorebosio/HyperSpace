@@ -139,6 +139,18 @@ import Testing
     }
 }
 
+/// Which new windows open in the middle of their display.
+@Suite struct CenteredFloatingTests {
+    @Test func onlyFloatingWindowsJustOpenedAreCentered() {
+        #expect(WindowManager.centersNewWindow(floating: true, scratchpad: false, restored: false, atStart: false))
+        #expect(!WindowManager.centersNewWindow(floating: false, scratchpad: false, restored: false, atStart: false))
+        // A scratchpad window is placed by the scratchpad; a restored or found-at-start one keeps its place.
+        #expect(!WindowManager.centersNewWindow(floating: true, scratchpad: true, restored: false, atStart: false))
+        #expect(!WindowManager.centersNewWindow(floating: true, scratchpad: false, restored: true, atStart: false))
+        #expect(!WindowManager.centersNewWindow(floating: true, scratchpad: false, restored: false, atStart: true))
+    }
+}
+
 /// Which accessibility elements the window manager never tiles.
 @Suite struct WindowProbeTests {
     @Test func elementsNeverManagedAreToldFromWindowsNotMovableNow() {

@@ -174,6 +174,8 @@ enum AX {
         let subrole = list[1] as? String
         var settable: DarwinBoolean = false
         let movable = AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &settable) == .success && settable.boolValue
+        settable = false
+        let resizable = AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &settable) == .success && settable.boolValue
         let kind: WindowProbe.Kind
         switch (role, subrole) {
         case (kAXWindowRole, kAXStandardWindowSubrole): kind = movable ? .standard : .other
@@ -185,7 +187,7 @@ enum AX {
         let main = kind == .other ? nil : resolved ?? mainWindowID(of: AXUIElementCreateApplication(pid))
         return WindowProbe(element: element, id: windowID(element), role: role, subrole: subrole, kind: kind,
                            dialogLike: kind == .standard && isDialogLike(close: asElement(list[5]), fullScreen: asElement(list[6]),
-                                                                         zoom: asElement(list[7])),
+                                                                         zoom: asElement(list[7]), resizable: resizable),
                            title: kind == .other ? nil : list[4] as? String, frame: frame, mainWindow: main)
     }
 
@@ -195,11 +197,12 @@ enum AX {
     }
 
     /// A standard window that is really a dialog, like the Finder's Empty Trash or Copy
-    /// progress: it can be closed but neither zoomed nor made full screen. Windows with no
-    /// title bar buttons at all (borderless terminals) are not dialogs. Takes the window's buttons.
-    static func isDialogLike(close: AXUIElement?, fullScreen: AXUIElement?, zoom: AXUIElement?) -> Bool {
+    /// progress, the Calculator or System Settings: it can be closed but neither made full
+    /// screen nor zoomed (or resized). Windows with no title bar buttons at all (borderless
+    /// terminals) are not dialogs. Takes the window's buttons.
+    static func isDialogLike(close: AXUIElement?, fullScreen: AXUIElement?, zoom: AXUIElement?, resizable: Bool = true) -> Bool {
         guard close != nil, fullScreen == nil else { return false }
-        guard let zoom else { return true }
+        guard let zoom, resizable else { return true }
         return bool(zoom, kAXEnabledAttribute) == false
     }
 

@@ -210,6 +210,11 @@ extension WindowManager {
                 return focusedWorkspace
             }
         }
+        // A floating window opened now (not one found at start or after a restart, which keeps
+        // its place) comes up in the middle of its display.
+        window.centersWhenShown = Self.centersNewWindow(floating: window.isFloating, scratchpad: window.scratchpad,
+                                                        restored: restored != nil,
+                                                        atStart: discovery.adopting || discovery.windowsAtStart.contains(id))
         // An app with a rule you just opened takes you to its workspace, however its first
         // window was found (an app slow to answer is picked up by a later look).
         let reveals = Self.revealsWorkspace(assigned: assigned, workspaces: workspaceCount, launched: launch != nil,
@@ -229,6 +234,12 @@ extension WindowManager {
         if !discovery.adopting, focusState.focusedIn[window.pid] == id, frontmostPID == window.pid { scheduleFocusUpdate() }
         log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "", privacy: .public)")
         return (window, reveals)
+    }
+
+    /// Whether a newly tracked window is centered on its display once it shows: a floating
+    /// one (a dialog, a window that cannot be resized, a floating rule) that just opened.
+    static func centersNewWindow(floating: Bool, scratchpad: Bool, restored: Bool, atStart: Bool) -> Bool {
+        floating && !scratchpad && !restored && !atStart
     }
 
     /// The window a new dialog of `pid` belongs to.

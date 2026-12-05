@@ -587,6 +587,13 @@ final class WindowManager {
                     } else if window.isFloating, let id = display(showing: workspace), let screen = screens.first(id: id) {
                         if window.hiddenFrame != nil {
                             restore(window, on: screen, screens, from: bounds[window.id])
+                        } else if window.centersWhenShown, let frame = bounds[window.id] {
+                            // Just opened: in the middle of the display showing its workspace.
+                            window.centersWhenShown = false
+                            let centered = screen.centered(frame.size)
+                            if !frame.isClose(to: centered, tolerance: Self.frameTolerance) {
+                                setFrame(window, centered, from: frame, screens: screens)
+                            }
                         } else if let frame = bounds[window.id], !window.movedByUsRecently, Self.isOutOfSight(frame, on: screens) {
                             // On a display that is left out (asleep, on another input) or gone,
                             // where nothing brings it back: to the display showing its workspace.

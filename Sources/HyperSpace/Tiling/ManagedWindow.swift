@@ -13,6 +13,9 @@ final class ManagedWindow {
     var isDialog = false
     /// The window a dialog belongs to: it shares its workspace and comes to the front with it.
     var parent: CGWindowID?
+    /// A floating window just opened: centered on its display the first time a retile finds
+    /// it on screen (see `WindowManager.retile`).
+    var centersWhenShown = false
     /// Set once the user toggles floating by hand; config reloads then leave it alone.
     var userOverride = false
     var workspace = 0
