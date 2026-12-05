@@ -1,24 +1,5 @@
 import AppKit
 
-struct ScreenState {
-    var layout: LayoutKind
-    var ratio: CGFloat
-
-    /// The master area grows by `delta` (a share of the screen), within `TilingConfig.ratioRange`.
-    mutating func adjustRatio(by delta: CGFloat) {
-        ratio = (ratio + delta).clamped(to: TilingConfig.ratioRange)
-    }
-}
-
-struct DragSession {
-    let mode: DragMode
-    let element: AXUIElement
-    let pid: pid_t
-    let id: CGWindowID?
-    let start: CGPoint
-    let frame: CGRect
-}
-
 /// Event-driven tiling window manager with virtual workspaces.
 ///
 /// - Window lifecycle comes from AX observers and NSWorkspace notifications; the only poll

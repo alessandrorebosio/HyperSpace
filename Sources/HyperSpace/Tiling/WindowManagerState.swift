@@ -1,5 +1,26 @@
 import AppKit
 
+/// The layout and master ratio of a display.
+struct ScreenState {
+    var layout: LayoutKind
+    var ratio: CGFloat
+
+    /// The master area grows by `delta` (a share of the screen), within `TilingConfig.ratioRange`.
+    mutating func adjustRatio(by delta: CGFloat) {
+        ratio = (ratio + delta).clamped(to: TilingConfig.ratioRange)
+    }
+}
+
+/// The window a modifier-drag moves or resizes, and where it started.
+struct DragSession {
+    let mode: DragMode
+    let element: AXUIElement
+    let pid: pid_t
+    let id: CGWindowID?
+    let start: CGPoint
+    let frame: CGRect
+}
+
 /// Who has the focus and where the user works, as far as the window manager knows.
 struct FocusState {
     /// The app focused last, to bring dialogs forward only when their app comes to the front.
