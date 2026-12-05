@@ -6,50 +6,21 @@ import SwiftUI
 /// or the clicks.
 final class DPIIndicator {
     private static let shownFor: TimeInterval = 1.0
-    private var panel: NSPanel?
-    private var hosting: NSHostingView<IndicatorView>?
+    private let panel = HUDPanel<IndicatorView>()
     private var hideWork: DispatchWorkItem?
 
     func show(dpi: Int, index: Int, count: Int) {
-        let view = IndicatorView(dpi: dpi, index: index, count: count)
-        let panel = self.panel ?? makePanel()
-        if let hosting {
-            hosting.rootView = view
-        } else {
-            let hosting = NSHostingView(rootView: view)
-            panel.contentView = hosting
-            self.hosting = hosting
-        }
-        let mouse = NSEvent.mouseLocation
-        if let area = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame, let hosting {
-            let size = hosting.fittingSize
+        let size = panel.update(IndicatorView(dpi: dpi, index: index, count: count))
+        if let area = HUDPanel<IndicatorView>.screenArea() {
             panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.minY + area.height * 0.2,
-                                  width: size.width, height: size.height), display: true)
+                                  width: size.width, height: size.height))
         }
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
+        // At once; shown again while fading out, it comes back and stays.
+        panel.show(fadeIn: 0)
         hideWork?.cancel()
-        let work = DispatchWorkItem { [weak panel] in
-            guard let panel else { return }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; panel.animator().alphaValue = 0 },
-                                                 completionHandler: { if panel.alphaValue == 0 { panel.orderOut(nil) } })
-        }
+        let work = DispatchWorkItem { [panel] in panel.hide(fadeOut: 0.2) }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.shownFor, execute: work)
-    }
-
-    private func makePanel() -> NSPanel {
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .popUpMenu
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        self.panel = panel
-        return panel
     }
 }
 
