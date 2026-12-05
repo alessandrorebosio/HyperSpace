@@ -126,7 +126,9 @@ or modifiers only (hold ⇧⌃⌥ together and release → `shift+ctrl+alt`); a 
 Keycodes are physical positions, but apps match shortcuts by character. For the `key <combo>` action and for combinations with a key, `KeyboardLayout` maps ANSI symbol keys (`- = [ ] \ ; ' \` , . /`)
 to the key that types that symbol in the active layout (table rebuilt using `UCKeyTranslate` after the system reports an input-source change — `kTISNotifySelectedKeyboardInputSourceChanged` — not on every use; keypad keys are excluded). The symbol keys and the keypad keys are those of the Punctuation and Keypad groups of the key-name table (`KeyCodes`). A symbol on a dead key (`` ` `` on many European layouts) counts: the table is built with dead keys off, so the key gives its symbol. For `=`, `+` is accepted as an alternative.
 If the layout cannot type the symbol without modifiers (e.g. `[` on the Italian keyboard, which needs ⌥) the lookup fails and the original keycode is used: **not reliable as a shortcut**.
-This applies to keys *sent*; incoming *bindings* always use the physical keycode.
+This applies to keys *sent*; incoming *bindings* always use the physical keycode (the ANSI position of the name: `minus` is the key right of `0` on a US keyboard, whatever it types).
+
+The two meet in a combination with a key that is also a binding. It runs the binding only when the layout types the symbol on that same position, exactly as when the combination is typed by hand. On an Italian layout, say, `-` is on the key a US keyboard has `/` on: with `f5 → hyper+minus` and a `hyper+minus` binding, F5 posts ⌃⌥⇧⌘ on the key that types `-` and the binding does **not** run (nor does pressing hyper and that key by hand: the binding is on the US `-` position, which types `'` there). On a US layout the same F5 runs it. This is kept on purpose: a binding means one physical key on every layout. To have both work, bind the shortcut by the key's position on your layout (`hyper+slash` on the Italian one) or use a combination whose key types no symbol (`f5 → hyper+1`).
 
 ## Keyboard lock
 

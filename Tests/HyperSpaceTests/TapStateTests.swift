@@ -172,6 +172,27 @@ private final class Tap {
                 == .postKey(keyCode: UInt16(code("h")), modifiers: [.cmd, .alt], down: true, isRepeat: false))
     }
 
+    /// Bindings are physical positions (ANSI), a carrier's key is the one typing its symbol in
+    /// the layout. On an Italian layout "-" is typed on the ANSI slash key (0x2C): f5 → hyper+minus
+    /// then posts ⌃⌥⇧⌘ on that key, and a hyper+minus binding (the ANSI minus key) does not run,
+    /// as typing hyper and "-" by hand there would not.
+    @Test func comboCarrierOnAnotherLayoutIsNotTheANSIBinding() throws {
+        let loaded = try config(#"""
+            { "keyboard": { "remap": [ { "from": "f5", "to": "hyper+minus" } ],
+                            "bindings": [ { "keys": "hyper+minus", "action": "retile" } ] } }
+            """#)
+        let minus = UInt16(code("minus")), italianMinus: UInt16 = 0x2C
+        let us = Tap(), italian = Tap()
+        _ = us.setConfig(loaded.tap)
+        _ = italian.setConfig(loaded.tap.translated { $0 == minus ? italianMinus : $0 })
+        let carrierCode = try #require(loaded.tap.carrierTable.firstIndex { $0 >= 0 })
+        #expect(us.key(code: carrierCode, modifiers: [], down: true, isRepeat: false) == .run(.retile))
+        #expect(italian.key(code: carrierCode, modifiers: [], down: true, isRepeat: false)
+                == .postKey(keyCode: italianMinus, modifiers: .hyper, down: true, isRepeat: false))
+        // The key typed by hand there is not the binding either.
+        #expect(italian.key(code: Int(italianMinus), modifiers: .hyper, down: true, isRepeat: false) == .pass)
+    }
+
     @Test func comboCarrierHeldRepeatsItsKeyAsAutorepeat() throws {
         let tap = try state(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "cmd+space" } ] } }"#)
         let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
