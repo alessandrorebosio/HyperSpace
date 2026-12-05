@@ -157,4 +157,43 @@ import Testing
         #expect(kept.windows.map(\.app) == ["c", "a", "b", "d"])
         #expect(kept.columns["1"] == [[0], [1, 2], [3]])
     }
+
+    /// An accordion carried over stays one, at the place its column takes after the columns
+    /// the workspace has now; the accordions already there keep theirs.
+    @Test func unclaimedAccordionsKeepTheirFlag() {
+        var saved = WorkspaceState()
+        saved.windows = ["a", "b", "c", "d", "e"].map { .init(app: $0, title: "", workspace: 1) }
+        saved.columns = ["1": [[0], [1, 2], [3, 4]]]
+        saved.accordions = ["1": [1, 2]]
+        var now = WorkspaceState()
+        now.windows = [.init(app: "a", title: "", workspace: 1), .init(app: "d", title: "", workspace: 1),
+                       .init(app: "e", title: "", workspace: 1)]
+        now.columns = ["1": [[0], [1, 2]]]
+        now.accordions = ["1": [1]]
+        // b and c (an accordion) were not found again yet.
+        let kept = WindowManager.keepingUnclaimed([1, 2], of: saved, in: now)
+        #expect(kept.columns["1"] == [[0], [1, 2], [3, 4]])
+        #expect(kept.accordions?["1"] == [1, 2])
+    }
+
+    /// Only the windows still in the workspace and taking a tile are saved in its columns; a
+    /// column left empty goes, and the accordion indices count the columns kept.
+    @Test func savedColumnsOnlyHoldTheWorkspacesOwnTiles() {
+        let layout = ColumnLayout(columns: [[10], [11, 12], [13, 14]], accordions: [2])
+        let index: [CGWindowID: Int] = [10: 0, 11: 1, 12: 2, 13: 3, 14: 4]
+        // 11 was put in another workspace by an app rule, 12 floats now.
+        let saved = WindowManager.savedColumns(layout, index: index) { ![11, 12].contains($0) }
+        #expect(saved.columns == [[0], [3, 4]])
+        #expect(saved.accordions == [1])
+        // A window with no saved index (no bundle id) is left out too.
+        #expect(WindowManager.savedColumns(layout, index: [13: 0], belongs: { _ in true }).columns == [[0]])
+    }
+
+    /// A saved arrangement is restored with only the windows in that workspace now: one an app
+    /// rule placed elsewhere is not left in two workspaces' columns. Columns keep their places.
+    @Test func restoredColumnsLeaveOutWindowsPlacedElsewhere() {
+        let ids: [Int: CGWindowID] = [0: 10, 1: 11, 2: 12]
+        let restored = WindowManager.restoredColumns([[0], [1], [2, 3]], ids: ids, in: 1, workspaces: [10: 1, 11: 4, 12: 1])
+        #expect(restored == [[10], [], [12]])
+    }
 }
