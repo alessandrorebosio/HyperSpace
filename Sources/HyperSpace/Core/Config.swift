@@ -510,7 +510,8 @@ struct Config {
         tap.reverseScroll = mouse.reverseScroll ?? TapConfig.defaultReverseScroll
         if let drag = mouse.dragModifier, !drag.isEmpty {
             let modifiers = try Modifiers.parse(drag)
-            // No modifier at all ("+") would make every plain click a window drag.
+            // Only spaces parse to no modifier at all ("+" is refused by the parser): that would
+            // make every plain click a window drag.
             guard !modifiers.isEmpty else { throw ConfigError("dragModifier names no modifier (got '\(drag)')") }
             tap.dragModifier = modifiers
         }

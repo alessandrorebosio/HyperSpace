@@ -158,6 +158,20 @@ import Testing
         #expect(try RemapTarget.parse("left_shift+left_control") == .combination([.shift, .ctrl], keyCode: nil, keyName: nil))
         let remapped = try config(#"{ "keyboard": { "remap": [ { "from": "right_command", "to": "cmd+space" } ] } }"#)
         #expect(remapped.remaps.count == 1)
+        // Alone, caps lock and fn are a 1:1 remap in HID.
+        #expect(try RemapTarget.parse("caps_lock") == .key(KeyCodes.lookup("caps_lock")!.hidUsage))
+    }
+
+    /// Caps lock and fn are no modifier of a combination either: the tap would post them as a
+    /// key press, which macOS never sends for them.
+    @Test func flagKeysAreNoCombinationKey() {
+        for (target, key) in [("cmd+caps_lock", "caps_lock"), ("hyper+fn", "fn"), ("shift+globe", "globe")] {
+            #expect(configErrorMessage { try RemapTarget.parse(target) }
+                    == "'\(key)' is a modifier key: it cannot be the key of a combination ('\(target)')")
+        }
+        #expect(configErrorMessage {
+            try config(#"{ "keyboard": { "remap": [ { "from": "f5", "to": "ctrl+caps_lock" } ] } }"#)
+        } == "'caps_lock' is a modifier key: it cannot be the key of a combination ('ctrl+caps_lock')")
     }
 
     /// An empty name in a list is refused by the three parsers alike.

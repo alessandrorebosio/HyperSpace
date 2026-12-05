@@ -31,6 +31,9 @@ enum RemapTarget: Equatable {
             guard keyCode == nil else { throw ConfigError("'\(text)': a combination can contain only one non-modifier key") }
             guard let key = KeyCodes.lookup(token) else { throw ConfigError("unknown key '\(token)' in '\(text)'") }
             guard let code = key.keyCode else { throw ConfigError("'\(token)' cannot be part of a combination") }
+            // Caps lock and fn are no modifier of a combination, and the tap could only post them
+            // as a key press, which macOS never sends for them (`KeyCombo.parse` refuses them too).
+            guard !KeyCodes.flagKeyCodes.contains(code) else { throw KeyCombo.modifierKeyError(token, in: text, of: "a combination") }
             keyCode = code
             keyName = token
         }

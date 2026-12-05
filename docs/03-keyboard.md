@@ -86,7 +86,7 @@ Used in both bindings and remaps (case-insensitive). The first name is canonical
 `to` is interpreted as follows (`RemapTarget.parse`):
 
 1. **A single token that is a known key** (modifier, `none` and HID code included) → 1:1 remap.
-2. **Several tokens joined by `+`**: modifiers (`ctrl`, `alt`, `shift`, `cmd`, `hyper`, `meh`, also `left_shift`, `right_command`…) plus **at most one** non-modifier key (which needs a keycode). Two normal keys → error. A key without keycode (e.g. media) → error. An empty name (`ctrl++alt`, `ctrl+`) → error (`a key is missing in remap target '…'`); modifier lists (`dragModifier`, a button's `modifiers`) refuse it the same way (`a modifier is missing in '…'`).
+2. **Several tokens joined by `+`**: modifiers (`ctrl`, `alt`, `shift`, `cmd`, `hyper`, `meh`, also `left_shift`, `right_command`…) plus **at most one** non-modifier key (which needs a keycode). Two normal keys → error. A key without keycode (e.g. media) → error. Caps lock and `fn` cannot be that key either, as in a shortcut (`'caps_lock' is a modifier key: it cannot be the key of a combination ('cmd+caps_lock')`); alone they are a 1:1 remap. An empty name (`ctrl++alt`, `ctrl+`) → error (`a key is missing in remap target '…'`); modifier lists (`dragModifier`, a button's `modifiers`) refuse it the same way (`a modifier is missing in '…'`).
 3. A lone generic modifier (`shift`, `cmd`, `alt`, `ctrl`) is the corresponding **left** key (`left_shift`…), done in HID.
 
 ### Combinations and carriers

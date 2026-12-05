@@ -61,12 +61,17 @@ struct Modifiers: OptionSet, Hashable {
         Modifiers.token(token) ?? (keys ? modifierKey(token) : nil)
     }
 
-    /// The union of the modifiers `tokens` name; `unknown` makes the error for the first that is none.
-    static func parse<Tokens: Sequence>(tokens: Tokens, unknown: (String) -> ConfigError) throws -> Modifiers
+    /// The union of the modifiers `tokens` (taken from `text`) name. The first that is none is
+    /// an error, in the same words for every parser: a missing modifier when it is empty, else
+    /// an unknown one, followed by `text` when `quoting` (a shortcut, whose key is not the token).
+    static func parse<Tokens: Sequence>(tokens: Tokens, of text: String, quoting: Bool) throws -> Modifiers
         where Tokens.Element == String {
         var mods: Modifiers = []
         for token in tokens {
-            guard let mod = named(token) else { throw unknown(token) }
+            guard let mod = named(token) else {
+                if token.isEmpty { throw ConfigError("a modifier is missing in '\(text)'") }
+                throw ConfigError("unknown modifier '\(token)'" + (quoting ? " in '\(text)'" : ""))
+            }
             mods.formUnion(mod)
         }
         return mods
@@ -102,7 +107,7 @@ struct Modifiers: OptionSet, Hashable {
     static func parse(_ text: String) throws -> Modifiers {
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let tokens = tokens(text)
-        return try parse(tokens: tokens) { ConfigError($0.isEmpty ? "a modifier is missing in '\(text)'" : "unknown modifier '\($0)'") }
+        return try parse(tokens: tokens, of: text, quoting: false)
     }
 }
 
@@ -120,12 +125,13 @@ struct KeyCombo: Equatable {
             throw ConfigError("'\(name)' can be remapped but not used in a shortcut")
         }
         // A modifier key never comes as a key press: such a shortcut would load and never fire.
-        guard !KeyCodes.flagKeyCodes.contains(keyCode) else {
-            throw ConfigError("'\(name)' is a modifier key: it cannot be the key of a shortcut ('\(text)')")
-        }
-        let mods = try Modifiers.parse(tokens: tokens.dropLast()) {
-            ConfigError($0.isEmpty ? "a modifier is missing in '\(text)'" : "unknown modifier '\($0)' in '\(text)'")
-        }
+        guard !KeyCodes.flagKeyCodes.contains(keyCode) else { throw modifierKeyError(name, in: text, of: "a shortcut") }
+        let mods = try Modifiers.parse(tokens: tokens.dropLast(), of: text, quoting: true)
         return KeyCombo(keyCode: keyCode, modifiers: mods)
+    }
+
+    /// The refusal of a modifier key, caps lock or fn as the key of a shortcut or a combination.
+    static func modifierKeyError(_ name: String, in text: String, of what: String) -> ConfigError {
+        ConfigError("'\(name)' is a modifier key: it cannot be the key of \(what) ('\(text)')")
     }
 }
