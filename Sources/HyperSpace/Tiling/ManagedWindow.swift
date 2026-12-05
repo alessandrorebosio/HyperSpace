@@ -40,6 +40,9 @@ final class ManagedWindow {
     var scratchpad = false
     /// A scratchpad window on screen (a workspace switch hides it).
     var scratchpadShown = false
+    /// The display a shown scratchpad window was put on: its dialogs come back there, while
+    /// the move taking it there (from its parking corner, maybe on another display) is on its way.
+    var scratchpadDisplay: CGDirectDisplayID?
     /// When it last had the focus: tells which window of its app you work in.
     var focusedAt = Date.distantPast
     /// The title as last read (when found, then on every title change notification), so the

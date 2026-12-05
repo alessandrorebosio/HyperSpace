@@ -18,7 +18,7 @@ extension WindowManager {
               !Self.isParked(frame, on: screens),
               !window.movedByUsRecently,
               let screen = screens.screen(for: frame) else { return }
-        if !screens.contains(where: { $0.frame.contains(saved.center) }) { window.hiddenFrame = frame }
+        if screens.first(containing: saved.center) == nil { window.hiddenFrame = frame }
         park(window, size: frame.size, on: screen, screens)
     }
 

@@ -25,9 +25,12 @@ struct DragSession {
 struct FocusState {
     /// The app focused last, to bring dialogs forward only when their app comes to the front.
     var frontPID: pid_t?
-    /// Each watched app's focused window (0: none), kept from its focus notifications so that
-    /// commands need no AX round trip (see `readFocused`).
-    var focusedIn: [pid_t: CGWindowID] = [:]
+    /// Each watched app's focused window, kept from its focus notifications so that commands
+    /// need no AX round trip (see `readFocused`). An app missing is `.unknown`.
+    var focusedIn: [pid_t: AppFocus] = [:]
+    /// Apps whose focused window is being asked for on their AX queue (`refreshFocused`):
+    /// one question at a time per app, however many commands read the focus meanwhile.
+    var refreshing: Set<pid_t> = []
     /// Counts each app's focus notifications: a lookup started before a newer one is dropped.
     var focusEpoch: [pid_t: Int] = [:]
     /// The window focused last in each workspace: focused again when the workspace is.
@@ -48,6 +51,38 @@ struct FocusState {
     var request = 0
     /// The user's last click on a window or on the desktop (see `noteClick`).
     var click: UserClick?
+}
+
+/// What the window manager knows of an app's focused window.
+enum AppFocus: Equatable {
+    /// Not known yet: the first look at the app (`discover`) tells, along with its windows.
+    case unknown
+    /// No window focused, or one not tracked yet.
+    case none
+    case window(CGWindowID)
+
+    init(_ id: CGWindowID?) {
+        self = id.map { .window($0) } ?? .none
+    }
+
+    var id: CGWindowID? {
+        if case .window(let id) = self { return id }
+        return nil
+    }
+}
+
+/// The window the focus is on, for the questions about where you are (`focusedScreen`,
+/// `notifyWorkspace`): read when asked (`current`), or told by a command that just moved the
+/// focus (it moves asynchronously, and an empty workspace has no focus change to tell later).
+enum FocusTarget {
+    case current
+    case window(ManagedWindow)
+    /// Nothing focused: the display alone (an empty workspace).
+    case none
+
+    init(_ window: ManagedWindow?) {
+        self = window.map { .window($0) } ?? .none
+    }
 }
 
 /// A click of the user's on a window (or on the desktop: the Finder's, no window), to tell

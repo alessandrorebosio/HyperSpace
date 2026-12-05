@@ -89,14 +89,42 @@ extension WindowManager {
         screensRead = nil
         syncDisplays()
         // At least one workspace per display: one fewer display can mean one fewer workspace.
-        let count = workspaceCount
-        if displayed.values.contains(where: { $0 >= count }) || windows.values.contains(where: { $0.workspace >= count }) {
-            fitWorkspaces(to: count)
-            syncDisplays()
-        }
+        // But a display may be gone only for a moment (a mode change, a cable, waking up):
+        // merging its workspace into the first one cannot be undone, so it waits until the
+        // displays have settled and the display is still missing. Meanwhile its windows are
+        // parked with their workspace (shown on no display) and come back with it.
+        if needsFit { scheduleFit() }
         // macOS relocates the windows of the removed display a moment after the notification.
         scheduleRetile(after: Delay.displayChangeSettle)
         notifyWorkspace()
+    }
+
+    /// Whether a workspace shown, or a window, is in a workspace beyond `workspaceCount`.
+    private var needsFit: Bool {
+        let count = workspaceCount
+        return displayed.values.contains { $0 >= count } || windows.values.contains { $0.workspace >= count }
+    }
+
+    /// Fits the workspaces to the displays once they have settled, if they still need it;
+    /// a later display change starts the wait over.
+    private func scheduleFit() {
+        fitGeneration += 1
+        let generation = fitGeneration
+        let run = discovery.run
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Delay.displayChangeSettle.last ?? 0)) { [weak self] in
+            guard let self, running, run == discovery.run, generation == fitGeneration, needsFit else { return }
+            log.debug("fewer displays for good: workspaces fitted to \(self.workspaceCount)")
+            fitToDisplays()
+        }
+    }
+
+    private func fitToDisplays() {
+        scoped {
+            fitWorkspaces(to: workspaceCount)
+            syncDisplays()
+            notifyWorkspace()
+        }
+        scheduleRetile()
     }
 
     /// Fewer workspaces than before (a reload, or a display unplugged with fewer workspaces

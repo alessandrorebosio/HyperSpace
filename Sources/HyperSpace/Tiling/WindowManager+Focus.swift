@@ -27,33 +27,42 @@ extension WindowManager {
 
     /// The frontmost app's focused window, as its notifications reported it: no AX round trip,
     /// so a busy or hung app cannot hold up a shortcut. It is checked again right after, off
-    /// the main thread, for apps that do not always announce a focus change. Only an app not
-    /// looked at yet is asked here, once.
+    /// the main thread, for apps that do not always announce a focus change.
+    /// An app not looked at yet (`.unknown`) is not asked here either: its first look
+    /// (`discover`, already on its AX queue) reads its focused window together with its
+    /// windows, and until then none of its windows is tracked, so there is nothing to return.
+    /// When the look comes back, the focused window it tracks is followed (see `track`).
     private func readFocused() -> ManagedWindow? {
-        guard let pid = frontmostPID,
-              let watcher = apps[pid] else { return nil }
-        if let id = focusState.focusedIn[pid] {
+        guard let pid = frontmostPID, apps[pid] != nil else { return nil }
+        switch focusState.focusedIn[pid, default: .unknown] {
+        case .unknown:
+            return nil
+        case .none:
+            refreshFocused(pid)
+            return nil
+        case .window(let id):
             refreshFocused(pid)
             return windows[id]
         }
-        let id = AX.focusedWindowID(of: watcher.element)
-        focusState.focusedIn[pid] = id ?? 0
-        return id.flatMap { windows[$0] }
     }
 
     /// Records the focused window of an app (nil: none, or one not known yet).
     func noteFocused(_ id: CGWindowID?, of pid: pid_t) {
-        focusState.focusedIn[pid] = id ?? 0
+        focusState.focusedIn[pid] = AppFocus(id)
         focusState.focusEpoch[pid, default: 0] += 1
     }
 
     /// Asks the app for its focused window on its AX queue; a change (that no newer
-    /// notification already reported) is recorded and followed like a notification.
+    /// notification already reported) is recorded and followed like a notification. One
+    /// question at a time per app: a burst of commands asks once.
     func refreshFocused(_ pid: pid_t) {
-        guard let app = apps[pid]?.element else { return }
+        guard let app = apps[pid]?.element, !focusState.refreshing.contains(pid) else { return }
+        focusState.refreshing.insert(pid)
         let epoch = focusState.focusEpoch[pid, default: 0]
         axQueues.read(pid, { AX.focusedWindowID(of: app) }, then: { [weak self] (id: CGWindowID?) in
-            guard let self, apps[pid] != nil, focusState.focusEpoch[pid, default: 0] == epoch, focusState.focusedIn[pid] != id ?? 0 else { return }
+            guard let self else { return }
+            focusState.refreshing.remove(pid)
+            guard apps[pid] != nil, focusState.focusEpoch[pid, default: 0] == epoch, focusState.focusedIn[pid] != AppFocus(id) else { return }
             noteFocused(id, of: pid)
             scheduleFocusUpdate()
         })
@@ -62,20 +71,28 @@ extension WindowManager {
     /// The workspace shown on the display the user works on.
     var focusedWorkspace: Int? { focusedScreen().flatMap { displayed[$0.id] } }
 
-    /// The display the user works on: the focused window's, else the one we last moved the
-    /// focus to (an empty workspace has no window), else the one under the pointer.
-    func focusedScreen(_ focusedWindow: ManagedWindow?? = nil) -> ScreenInfo? {
+    /// The display the user works on: the focused window's (`target`: read when not told),
+    /// else the one we last moved the focus to (an empty workspace has no window), else the
+    /// one under the pointer.
+    func focusedScreen(_ target: FocusTarget = .current) -> ScreenInfo? {
         let screens = currentScreens()
         guard !screens.isEmpty else { return nil }
         // On an empty workspace the window left behind may still look focused.
         if let id = focusState.heldDisplay, let screen = screens.first(id: id) { return screen }
-        if let window = focusedWindow ?? focused(), window.hiddenFrame == nil, display(showing: window.workspace) != nil,
-           let screen = screen(of: window, at: currentBounds()[window.id], screens) {
+        let window: ManagedWindow?
+        switch target {
+        case .current: window = focused()
+        case .window(let told): window = told
+        case .none: window = nil
+        }
+        // A tiled window's display is the one showing its workspace: its frame (a window-server
+        // query, on every focus change) is only read for the others.
+        if let window, window.hiddenFrame == nil, display(showing: window.workspace) != nil,
+           let screen = screen(of: window, at: takesTile(window) ? nil : currentBounds()[window.id], screens) {
             return screen
         }
         if let id = focusState.activeDisplay, let screen = screens.first(id: id) { return screen }
-        let pointer = Pointer.location
-        return screens.first { $0.frame.contains(pointer) } ?? screens.first
+        return screens.first(containing: Pointer.location) ?? screens.first
     }
 
     /// The display a window is on. For a tiled window of a workspace in view that is the
@@ -104,7 +121,7 @@ extension WindowManager {
             }
             focusState.frontPID = window?.pid ?? frontmostPID
             followFocus(window)
-            notifyWorkspace(focused: window)
+            notifyWorkspace(focused: FocusTarget(window))
         }
     }
 
@@ -198,7 +215,7 @@ extension WindowManager {
     /// it moves asynchronously, and an empty workspace has no focus change to tell later.
     func focusWorkspace(_ workspace: Int) {
         let window = focusWindow(in: workspace)
-        notifyWorkspace(focused: .some(window))
+        notifyWorkspace(focused: FocusTarget(window))
     }
 
     /// The focus leaves the empty workspace it was held on.
@@ -236,7 +253,7 @@ extension WindowManager {
     /// you are. A click on a window leaves an empty display behind.
     func noteClick(at point: CGPoint) {
         scoped {
-            guard running, let screen = currentScreens().first(where: { $0.frame.contains(point) }) else { return }
+            guard running, let screen = currentScreens().first(containing: point) else { return }
             let target = Self.clickTarget(at: point, frame: screen.frame, visible: screen.visible,
                                           windows: WindowList.onScreenAllLayers())
             log.debug("click on display \(screen.id): \(String(describing: target), privacy: .public)")

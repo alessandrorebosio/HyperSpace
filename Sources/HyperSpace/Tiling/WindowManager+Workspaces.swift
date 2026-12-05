@@ -36,7 +36,7 @@ extension WindowManager {
             if focusedWorkspace != index, config.mouseFollowsFocus, NSEvent.pressedMouseButtons == 0 {
                 Pointer.warp(to: screen.visible.center)
             }
-            notifyWorkspace(focused: .some(target))
+            notifyWorkspace(focused: FocusTarget(target))
         }
     }
 
@@ -83,7 +83,7 @@ extension WindowManager {
 
     /// Tells the menu bar what each display shows; called often (every focus change), so it
     /// only looks up the focused display when there are several, and only reports changes.
-    func notifyWorkspace(focused window: ManagedWindow?? = nil) {
+    func notifyWorkspace(focused target: FocusTarget = .current) {
         scoped {
             var notice: WorkspaceBar?
             if running, config.enabled, config.workspaces.count > 1 {
@@ -91,7 +91,7 @@ extension WindowManager {
                 // right, as workspaces 1, 2, 3… are placed on them.
                 let screens = currentScreens()
                 let names = screens.map { displayed[$0.id].map(name(of:)) ?? "–" }
-                let focusedID = screens.count > 1 ? focusedScreen(window ?? focused())?.id : nil
+                let focusedID = screens.count > 1 ? focusedScreen(target)?.id : nil
                 notice = WorkspaceBar(names: names, focused: screens.firstIndex { $0.id == focusedID } ?? 0)
             }
             if let last = lastNotice, last == notice { return }

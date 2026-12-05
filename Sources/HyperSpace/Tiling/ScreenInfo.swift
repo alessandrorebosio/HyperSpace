@@ -124,6 +124,11 @@ extension Array where Element == ScreenInfo {
         isEmpty ? nil : self[index(for: rect)]
     }
 
+    /// The display under `point`, if any.
+    func first(containing point: CGPoint) -> ScreenInfo? {
+        first { $0.frame.contains(point) }
+    }
+
     /// The display with this id, if it is among them.
     func first(id: CGDirectDisplayID) -> ScreenInfo? {
         first { $0.id == id }

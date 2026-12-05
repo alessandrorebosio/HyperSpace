@@ -62,6 +62,9 @@ final class WindowManager {
     /// when it comes back.
     var departed: [String: Int] = [:]
     let displayMonitor = DisplayMonitor()
+    /// Counts the display changes that may fit the workspaces to fewer displays (see
+    /// `displaysChanged`): only the last one does, once the displays have settled.
+    var fitGeneration = 0
     /// Clicks the desktop of a display with nothing to focus, so macOS makes it the active one.
     lazy var focusAnchor: FocusAnchor = {
         let anchor = FocusAnchor()
@@ -509,14 +512,26 @@ final class WindowManager {
         return true
     }
 
-    /// A window taking a tile that is on screen (not minimized, its app not hidden, on this Space).
-    func isTiled(_ window: ManagedWindow, bounds: [CGWindowID: CGRect]) -> Bool {
-        takesTile(window) && bounds[window.id] != nil
+    /// A window the layout places now: it takes a tile and is on screen (not minimized, its
+    /// app not hidden, on this Space), and does not look native full screen (it covers its
+    /// display: macOS owns it then; a parked one never does). The one definition of "tiled",
+    /// for the retile and for every command that works among the tiles (swap, resize, drag).
+    /// `displays` are the displays' frames and tiling areas (see `tilingDisplays`), when known.
+    func isTiled(_ window: ManagedWindow, bounds: [CGWindowID: CGRect],
+                 displays: [(frame: CGRect, area: CGRect)]? = nil) -> Bool {
+        guard takesTile(window), let frame = bounds[window.id] else { return false }
+        return window.hiddenFrame != nil || !Self.isFullScreen(frame, displays: displays ?? tilingDisplays())
     }
 
-    /// Tiled windows of a workspace that are on screen, in tiling order.
+    /// Each display's frame and tiling area, to tell a native full-screen window (`isFullScreen`).
+    func tilingDisplays() -> [(frame: CGRect, area: CGRect)] {
+        currentScreens().map { (frame: $0.frame, area: area(of: $0)) }
+    }
+
+    /// Tiled windows of a workspace (see `isTiled`), in tiling order.
     func tiledWindows(in workspace: Int, bounds: [CGWindowID: CGRect]) -> [ManagedWindow] {
-        orderedWindows.filter { $0.workspace == workspace && isTiled($0, bounds: bounds) }
+        let displays = tilingDisplays()
+        return orderedWindows.filter { $0.workspace == workspace && isTiled($0, bounds: bounds, displays: displays) }
     }
 
     /// Windows taking a tile in a workspace, on screen or not (minimized, app hidden, another
@@ -569,9 +584,11 @@ final class WindowManager {
                     parkOrKeepHidden(window, bounds: bounds, screens: screens)
                 case .scratchpad(shown: true):
                     // A dialog of a shown scratchpad window comes back with it (the window
-                    // itself is placed by `showScratchpad`).
-                    if let owner = scratchpadOwner(of: window), let frame = bounds[owner.id],
-                       let screen = screens.screen(for: frame) {
+                    // itself is placed by `showScratchpad`), on the display it was shown on:
+                    // its frame read here may still be its parking corner (the move is on its way).
+                    if let owner = scratchpadOwner(of: window),
+                       let screen = owner.scratchpadDisplay.flatMap({ screens.first(id: $0) })
+                        ?? bounds[owner.id].flatMap({ screens.screen(for: $0) }) {
                         restore(window, on: screen, screens, from: bounds[window.id])
                     }
                 case .workspace(let workspace):
@@ -597,14 +614,11 @@ final class WindowManager {
             }
 
             let membersByWorkspace = Dictionary(grouping: orderedWindows.filter(takesTile), by: \.workspace)
-            let displays = screens.map { (frame: $0.frame, area: area(of: $0)) }
+            let displays = tilingDisplays()
             for screen in screens {
                 guard let workspace = displayed[screen.id] else { continue }
                 let members = membersByWorkspace[workspace] ?? []
-                let tiled = members.filter { window in
-                    guard let frame = bounds[window.id] else { return false }
-                    return window.hiddenFrame != nil || !Self.isFullScreen(frame, displays: displays)
-                }
+                let tiled = members.filter { isTiled($0, bounds: bounds, displays: displays) }
                 let state = state(for: screen.id)
                 if state.layout == .columns {
                     // Every member keeps its place, on screen or not (minimized, its app hidden,

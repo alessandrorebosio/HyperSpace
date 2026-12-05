@@ -114,6 +114,7 @@ extension WindowManager {
             let current = currentBounds()[window.id]
             log.debug("show scratchpad window \(window.id) (\(window.appLabel, privacy: .public)) on display \(screen.id)")
             window.scratchpadShown = true
+            window.scratchpadDisplay = screen.id
             window.hiddenFrame = nil
             setFrame(window, frame, from: current, screens: screens)
             // Apps that size in steps (terminals) or have a minimum size miss the exact size:

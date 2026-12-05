@@ -111,7 +111,7 @@ extension WindowManager {
                 let front = under.count > 1 ? WindowList.onScreen().map(\.id) : []
                 if let target = under.min(by: { (front.firstIndex(of: $0.0.id) ?? .max) < (front.firstIndex(of: $1.0.id) ?? .max) }) {
                     exchange(window, target.0)
-                } else if let screen = currentScreens().first(where: { $0.frame.contains(point) }),
+                } else if let screen = currentScreens().first(containing: point),
                           let workspace = displayed[screen.id], workspace != window.workspace {
                     setWorkspace(workspace, of: window)
                 }

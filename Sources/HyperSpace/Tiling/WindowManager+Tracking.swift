@@ -13,16 +13,58 @@ extension WindowManager {
         let run = discovery.run
         discovery.registering.insert(pid)
         discovery.pending += 1
-        axQueues.read(pid, { watcher.register() }, then: { [weak self] registered in
+        axQueues.read(pid, { watcher.register() }, then: { [weak self] registration in
             guard let self, run == discovery.run else { return }
             discovery.registering.remove(pid)
             defer { discoveryFinished() }
             guard running, apps[pid] == nil, !app.isTerminated else { return }
-            guard registered else { return retryAddApp(app, after: attempt) }
+            guard registration.added > 0 else {
+                log.debug("watch \(watcher.appLabel, privacy: .public) failed: AX error \(registration.error.rawValue)")
+                return retryAddApp(app, after: attempt)
+            }
             watcher.attach()
             apps[pid] = watcher
             log.debug("watch \(watcher.appLabel, privacy: .public)")
+            if !registration.missing.isEmpty { registerAgain(registration, of: watcher) }
             discover(watcher)
+        })
+    }
+
+    /// The notifications an app did not answer for (busy a moment): asked for again on its
+    /// AX queue a moment later, a bounded number of times. Without them a window created,
+    /// minimized or focused would go unseen until the next look.
+    private func registerAgain(_ registration: AppWatcher.Registration, of watcher: AppWatcher, attempt: Int = 1) {
+        let pid = watcher.pid
+        guard attempt < Self.watchAttempts else {
+            return note("\(watcher.appLabel) never answered for \(registration.missing.joined(separator: ", ")): AX error \(registration.error.rawValue)")
+        }
+        if attempt == 1 { note("\(watcher.appLabel) did not answer for \(registration.missing.joined(separator: ", ")) yet: AX error \(registration.error.rawValue)") }
+        let run = discovery.run
+        DispatchQueue.main.asyncAfter(deadline: .now() + Delay.watchRetry) { [weak self] in
+            guard let self, running, run == discovery.run, apps[pid] === watcher else { return }
+            axQueues.read(pid, { watcher.register(registration.missing) }, then: { [weak self] next in
+                guard let self, running, run == discovery.run, apps[pid] === watcher, !next.missing.isEmpty else { return }
+                registerAgain(next, of: watcher, attempt: attempt + 1)
+            })
+        }
+    }
+
+    /// A window's notifications (closed, moved, resized, retitled), asked for on its app's AX
+    /// queue; the ones the app did not answer for are asked for again a moment later, a
+    /// bounded number of times, while the window is still tracked.
+    private func watchWindow(_ window: ManagedWindow, of watcher: AppWatcher,
+                             _ names: [String] = AppWatcher.windowNotifications, attempt: Int = 0) {
+        let pid = watcher.pid
+        let element = window.element
+        axQueues.read(pid, { watcher.watch(element, names) }, then: { [weak self] registration in
+            guard let self, running, !registration.missing.isEmpty, windows[window.id] === window else { return }
+            guard attempt + 1 < Self.watchAttempts else {
+                return note("\(watcher.appLabel) never answered for the notifications of window \(window.id): AX error \(registration.error.rawValue)")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Delay.watchRetry) { [weak self] in
+                guard let self, running, windows[window.id] === window, apps[pid] === watcher else { return }
+                watchWindow(window, of: watcher, registration.missing, attempt: attempt + 1)
+            }
         })
     }
 
@@ -38,6 +80,7 @@ extension WindowManager {
         apps.removeValue(forKey: pid)?.invalidate()
         axQueues.forget(pid)
         focusState.focusedIn[pid] = nil
+        focusState.refreshing.remove(pid)
         focusState.focusEpoch[pid] = nil
         discovery.rejected[pid] = nil
         for id in windowIDs[pid] ?? [] { untrack(id) }
@@ -81,10 +124,10 @@ extension WindowManager {
         scoped {
             var found = false
             if running, apps[pid] === watcher {
-                if focusState.focusedIn[pid] == nil {
+                if focusState.focusedIn[pid, default: .unknown] == .unknown {
                     // Known from here on (a notification since then knows better).
-                    focusState.focusedIn[pid] = focused ?? 0
-                } else if focusState.focusEpoch[pid, default: 0] == epoch, focusState.focusedIn[pid] != focused ?? 0 {
+                    focusState.focusedIn[pid] = AppFocus(focused)
+                } else if focusState.focusEpoch[pid, default: 0] == epoch, focusState.focusedIn[pid] != AppFocus(focused) {
                     // A focus change the app did not announce: followed like a notification.
                     noteFocused(focused, of: pid)
                     scheduleFocusUpdate()
@@ -228,10 +271,10 @@ extension WindowManager {
         // A saved window found after the first look (an app reopening a while after login):
         // its saved order and column now. The first look places all of its own at its end.
         if restored != nil, !discovery.adopting { applyRestoredLayout() }
-        axQueues.perform(watcher.pid) { watcher.watch(element) }
+        watchWindow(window, of: watcher)
         // Already the focused one of its app (its focus notification came before it was
         // known, and found no window to follow): followed now.
-        if !discovery.adopting, focusState.focusedIn[window.pid] == id, frontmostPID == window.pid { scheduleFocusUpdate() }
+        if !discovery.adopting, focusState.focusedIn[window.pid] == .window(id), frontmostPID == window.pid { scheduleFocusUpdate() }
         log.debug("track \(watcher.appLabel, privacy: .public) window \(id) workspace \(window.workspace) floating \(window.isFloating)\(parent.map { " dialog of \($0.id)" } ?? "", privacy: .public)")
         return (window, reveals)
     }
@@ -294,7 +337,7 @@ extension WindowManager {
                 ids.removeAll { $0 == id }
                 windowIDs[pid] = ids.isEmpty ? nil : ids
             }
-            if focusState.focusedIn[pid] == id { focusState.focusedIn[pid] = 0 }
+            if focusState.focusedIn[pid] == .window(id) { focusState.focusedIn[pid] = AppFocus.none }
         }
         windows[id] = nil
         order.removeAll { $0 == id }
