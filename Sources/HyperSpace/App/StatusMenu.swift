@@ -250,6 +250,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         debug.toolTip = "Displays, workspaces and windows, to paste when something goes wrong"
         menu.addItem(debug)
         menu.addItem(.separator())
+        let restart = Self.item(Wording.restart, symbol: "arrow.clockwise") { Relaunch.now() }
+        restart.toolTip = "Quits and opens HyperSpace again: mice, keyboards and windows are found anew"
+        menu.addItem(restart)
         let quit = NSMenuItem(title: Wording.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.attributedTitle = Self.title(quit.title, symbol: "power")
         menu.addItem(quit)

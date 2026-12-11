@@ -24,7 +24,8 @@ The menu is rebuilt only when it opens (`menuNeedsUpdate`).
 5. **Lock Keyboard** / **Unlock Keyboard** (with the countdown when it unlocks by itself). *Lock Keyboard* is disabled while the Accessibility permission is missing or macOS lets no event tap be created, as in Settings: without the event tap a lock would only claim to be on. For the same reason one that is on is lifted (a beep) when the tap goes away.
 6. **Settings…** (⌘,).
 7. **Copy Debug Info**: copies the report described in [page 10](10-permissions-troubleshooting-build.md#copy-debug-info) (now with display UUIDs and visible frames, displays left out, device batteries).
-8. **Quit HyperSpace** (⌘Q).
+8. **Restart HyperSpace**: quits as *Quit* does (keyboards, DPI buttons and parked windows put back), then opens the same bundle again once the old process is gone (`Relaunch`). Useful when a mouse or keyboard stopped responding to its settings: everything is found anew.
+9. **Quit HyperSpace** (⌘Q).
 
 ## The settings window
 
