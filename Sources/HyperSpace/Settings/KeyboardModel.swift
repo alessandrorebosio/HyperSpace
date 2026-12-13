@@ -48,6 +48,8 @@ final class KeyboardModel: ObservableObject, RuleListModel {
     /// Set through `RuleListModel` and `load` only.
     @Published var rules: [Rule] = []
     @Published private(set) var keyboards: [KeyboardRemapper.Keyboard] = []
+    /// The keyboards that did not take the remaps (`KeyboardRemapper.refused`).
+    @Published private(set) var refusedKeyboards: [String] = []
     /// The cap being recorded and, for a target, the modifiers held so far ("⌃⌥⇧…"): its own
     /// object, so a key press while recording redraws the rows, not the page.
     let capture: FieldCapture<Field>
@@ -255,8 +257,14 @@ final class KeyboardModel: ObservableObject, RuleListModel {
         sync.didLoad(config, remapEntries)
     }
 
+    /// The notice's *Try Again*.
+    func retryRemaps() {
+        remapper.retry()
+    }
+
     private func refreshKeyboards() {
         assignIfChanged(remapper.connectedKeyboards(), to: &keyboards)
+        assignIfChanged(remapper.refused, to: &refusedKeyboards)
     }
 
     /// The complete remaps as the file holds them, then those the page does not show.

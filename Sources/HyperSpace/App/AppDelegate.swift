@@ -166,7 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every \(Int(EventTap.tapRetryInterval)) s)" : "available")",
             "Devices: " + (Peripherals.batteries().map { "\($0.name) \($0.percent)%\($0.charging ? " charging" : "")" }.joined(separator: ", ").nilIfEmpty ?? "none with a battery"),
             "Keyboard: \(eventTap.isKeyboardLocked ? "locked" : "active"); keyboards: " +
-                remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", "),
+                remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", ")
+                + (remapper.refused.isEmpty ? "" : "; remaps refused by: " + remapper.refused.joined(separator: ", ")),
         ]
         lines.insert(contentsOf: eventTap.debugLines(), at: 4)
         let trackpad = config?.trackpad ?? TrackpadConfig()

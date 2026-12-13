@@ -7,6 +7,13 @@ struct KeyboardView: View {
     var body: some View {
         SettingsPage(page: .keyboard, status: model.saveStatus,
                      permissionDetail: "Remapping one key to another already works. Combinations (the hyper key, ⌃⌥⇧…) and the keyboard lock need HyperSpace to be allowed in \(Wording.accessibilityPane).") {
+            if !model.refusedKeyboards.isEmpty {
+                Section {
+                    NoticeRow(symbol: Wording.warningSymbol, color: .orange, title: "Remaps not applied",
+                              detail: "macOS did not accept them for: \(model.refusedKeyboards.joined(separator: ", ")). Reconnecting the keyboard may help.",
+                              button: "Try Again", action: model.retryRemaps)
+                }
+            }
             Section {
                 KeyboardLockRow(model: model, countdown: model.unlockCountdown)
                 SettingRow(title: "Unlock automatically", detail: "When nobody unlocks it with the mouse first.") {
