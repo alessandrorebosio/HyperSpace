@@ -33,7 +33,7 @@ Resources/              Info.plist, AppIcon.icns (drawn by scripts/make-icon.py)
 - **`Action.swift`** (text → `Action`), **`ActionRunner.swift`** (runs on the main thread), **`SystemActions.swift`** (`Navigation`, `SystemAction`, `MediaKey`), **`Pointer.swift`** (pointer location, warp, synthetic clicks), **`AppLauncher.swift`**, **`Peripherals.swift`** (battery of wireless keyboards, mice, trackpads).
 - **`Log.swift`** (`log`, `AppInfo`), **`Extensions.swift`** (`nilIfEmpty`, `clamped`, `abbreviatedPath`, `linkTarget`, the `ConfigNamed` protocol), **`Scheduling.swift`** (`asyncAfter(delays:)`, `Debouncer` for "last one wins after a pause", `Coalescer` for "one run per burst").
 - **`EventTap.swift`**: the single active `CGEventTap`, shared by keyboard and mouse. **`TapDiagnostics.swift`**: what the tap saw and ran lately, for the logs and *Copy Debug Info*.
-- **`TapState.swift`**: what the tap decides about each key and button event (pass, swallow, run an action, show or hide the overview, post a carrier's combination), the modifiers held, the swallowed key-ups and button-ups, and suspension while Settings records. A pure value owned by the tap thread, so every decision is tested without a tap.
+- **`TapState.swift`**: what the tap decides about each key, button and click event (pass, swallow, run an action, show or hide the overview, post a carrier's combination), the modifiers held, the swallowed key-ups and button-ups, the modifier-drag in progress, and suspension while Settings records. A pure value owned by the tap thread, so every decision is tested without a tap.
 - **`KeyCodes.swift`**: key table (name ↔ virtual keycode ↔ HID usage; the modifier key codes come from it). **`Modifiers.swift`**: `Modifiers` and `KeyCombo` with the one parser for modifier lists (also used by `RemapTarget`), and the conversions from `CGEventFlags` and `NSEvent.ModifierFlags`.
 - **`RemapTarget.swift`**: remap destination (single key or combination), `KeyboardTarget` and `RemapRule` (which keyboards a rule is for), and `CarrierPool`.
 - **`Permissions.swift`**: Accessibility check, opening the settings pane, and the words for a missing permission.
@@ -110,7 +110,7 @@ AppDelegate.apply
 | `keyDown`/`keyUp` | there are carriers, caps lock is remapped, or at least one key binding exists |
 | `flagsChanged` | caps lock is remapped |
 | left/right/other mouse clicks and drags, `scrollWheel` | a modifier-only carrier exists (held modifiers also apply to clicks, to the drag between a press and its release, and to the wheel) |
-| `otherMouseDown/Up` | at least one button is mapped |
+| `otherMouseDown/Dragged/Up` | at least one button is mapped (a drag with a swallowed button held goes on as a plain move) |
 | `scrollWheel` | `reverseScroll` is on |
 | `left/rightMouseDown/Dragged/Up` | `dragModifier` is set |
 | `left/rightMouseDown/Up` | a trackpad corner has an action (to drop the click a tap there makes) |

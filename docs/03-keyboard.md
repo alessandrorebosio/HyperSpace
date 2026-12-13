@@ -76,6 +76,7 @@ Used in both bindings and remaps (case-insensitive). The first name is canonical
 - Remaps are written as the `UserKeyMapping` property (`HIDKeyboardModifierMappingSrc`/`Dst` pairs) of each keyboard HID service through `IOHIDServiceClientSetProperty`
   (no `hidutil` processes). They happen **before** any app sees the key, cost zero CPU and **need no permission**: they work even without Accessibility.
 - They are 1:1. A combination therefore goes through *carriers* (below).
+- A keyboard that refuses them is tried again (3 times, 5 s apart); meanwhile the Keyboard page says *Remaps not applied*, with the keyboard's name and *Try Again*, and *Copy Debug Info* lists it.
 - HyperSpace owns the whole `UserKeyMapping`: mappings set by hand with `hidutil` are replaced.
 - On quit (`reset`) the mappings are removed; while a key is being captured in Settings they are suspended, so physical keys can be read.
 - Swaps (cmd ↔ option) work: a keyboard's rules are applied together.
