@@ -117,11 +117,9 @@ enum Navigation {
     /// which the next level goes through without asking again.
     private static func find(_ matcher: Matcher, in elements: [AXUIElement], depth: Int) -> AXUIElement? {
         let attributes = [kAXMenuItemCmdCharAttribute, kAXMenuItemCmdModifiersAttribute, kAXChildrenAttribute,
-                          kAXTitleAttribute, kAXIdentifierAttribute] as CFArray
+                          kAXTitleAttribute, kAXIdentifierAttribute]
         for child in elements {
-            var values: CFArray?
-            guard AXUIElementCopyMultipleAttributeValues(child, attributes, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
-                  let list = values as? [Any], list.count == 5 else { continue }
+            guard let list = AX.values(child, attributes) else { continue }
             if matcher.matches(char: list[0] as? String, modifiers: (list[1] as? NSNumber)?.intValue,
                                title: list[3] as? String, identifier: list[4] as? String) {
                 return child

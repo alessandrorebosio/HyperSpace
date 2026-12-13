@@ -34,9 +34,6 @@ final class TrackpadModel: ObservableObject, FileBackedModel {
             case .bottom: return TrackpadConfig.defaultBottomEdge
             }
         }
-
-        /// The edges a finger slides along up and down; the others, sideways.
-        var isVertical: Bool { self == .left || self == .right }
     }
 
     @Published private(set) var edgeSliders = TrackpadConfig.defaultEdgeSliders

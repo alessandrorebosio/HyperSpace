@@ -41,12 +41,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             switch self {
             // A rebuilt, ad-hoc signed app may lose the grant: say it is this build's.
             case .permission: return "\(Permissions.missingTitle): not granted to this build"
-            case .tap: return "\(Self.tapTitle): remove HyperSpace from Accessibility and allow it again"
+            case .tap: return "\(Self.tapTitle): \(Self.tapFix)"
             case .config(let message): return "Config error: \(message)"
             }
         }
 
         static let tapTitle = "Event tap unavailable"
+        static let tapFix = "remove HyperSpace from Accessibility and allow it again"
 
         /// The line in the menu: short, so a long parse error does not make the menu very wide
         /// (the whole message stays in the tooltip and in Settings).
@@ -411,7 +412,7 @@ extension StatusMenu {
             fix = "Click to open System Settings and allow HyperSpace"
             item = ClosureMenuItem(problem.menuTitle) { Permissions.openSettings() }
         case .tap:
-            fix = "Click to open System Settings: remove HyperSpace from Accessibility and allow it again"
+            fix = "Click to open System Settings: \(Problem.tapFix)"
             item = ClosureMenuItem(problem.menuTitle) { Permissions.openSettings() }
         case .config(let message):
             fix = "Click to edit the file. The last valid config stays active."

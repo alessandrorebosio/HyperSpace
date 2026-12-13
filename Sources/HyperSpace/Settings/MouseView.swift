@@ -135,7 +135,6 @@ private struct MouseRuleRow: View {
     }
 }
 
-
 /// The mice the presets apply to, or that there is none.
 private struct DPIDevicesRow: View {
     let mice: [MouseDPI.Mouse]
