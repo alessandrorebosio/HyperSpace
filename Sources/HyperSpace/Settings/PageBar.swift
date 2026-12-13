@@ -8,8 +8,6 @@ final class PageScroll: ObservableObject {
     /// The hero's title went under it: the bar shows the page's name instead.
     @Published private(set) var hidesHero = false
 
-    /// Where the hero's content starts, in the window: a wide window insets the cards.
-    @Published private(set) var leading: CGFloat = 0
 
     /// The title bar's height, from the window's safe area.
     var barHeight: CGFloat = 0 {
@@ -28,7 +26,6 @@ final class PageScroll: ObservableObject {
         let state = Self.state(hero: hero, barHeight: barHeight)
         assignIfChanged(state.underBar, to: &isUnderBar)
         assignIfChanged(state.heroHidden, to: &hidesHero)
-        assignIfChanged(hero.minX, to: &leading)
     }
 
     /// What the bar shows with the hero's content at `hero`: its card reaches `cardMargin` above
@@ -85,8 +82,8 @@ struct PageBar: View {
             }
             .opacity(scroll.hidesHero ? 1 : 0)
             .offset(y: scroll.hidesHero || reduceMotion ? 0 : 6)
-            // In line with what the cards hold.
-            .padding(.leading, max(0, scroll.leading - proxy.frame(in: .global).minX))
+            // At the bar's own edge, however far a wide window insets the cards.
+            .padding(.horizontal, Self.margin)
             .frame(height: height)
             .background(alignment: .bottom) {
                 ZStack(alignment: .bottom) {
@@ -106,4 +103,6 @@ struct PageBar: View {
         // The window's title already says it.
         .accessibilityHidden(true)
     }
+
+    private static let margin: CGFloat = 16
 }

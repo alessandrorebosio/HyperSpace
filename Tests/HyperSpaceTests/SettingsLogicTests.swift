@@ -577,7 +577,7 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
         scroll.barHeight = 32
         #expect(!scroll.isUnderBar && !scroll.hidesHero)
         scroll.heroMoved(to: CGRect(x: 230, y: -60, width: 640, height: 44))
-        #expect(scroll.isUnderBar && scroll.hidesHero && scroll.leading == 230)
+        #expect(scroll.isUnderBar && scroll.hidesHero)
         // Another page, at its top.
         scroll.heroMoved(to: CGRect(x: 230, y: 68, width: 640, height: 44))
         #expect(!scroll.isUnderBar && !scroll.hidesHero)
