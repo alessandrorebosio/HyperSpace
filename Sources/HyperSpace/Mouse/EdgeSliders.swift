@@ -185,7 +185,7 @@ final class EdgeSliders {
                 return down
             }
             var tracker = state.trackers[key] ?? state.sliders
-            let steps = tracker.update(first: first, count: count, pressed: pressed())
+            let steps = tracker.update(first: first, count: count, pressed: pressed(), time: time)
             state.trackers[key] = tracker
             var corners = state.cornerTrackers[key] ?? CornerTapTracker(corners: Set(state.corners.keys))
             let corner = corners.update(first: first, count: count, pressed: pressed(), time: time)

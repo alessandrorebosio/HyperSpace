@@ -16,7 +16,7 @@ struct EdgeStep: Equatable {
 /// Recognizes the edge sliders in the frames of one trackpad. Pure: frames in, steps out.
 ///
 /// A single finger put down in the band along an edge with an action is a slider from the
-/// start: the pointer is held still (`holding`) while it is down, and every `step` it moves
+/// start: the pointer is held still (`holding`) while it slides, and every `step` it moves
 /// along that edge (up and down on the left and right edges, sideways on the top and bottom
 /// ones) is one notch. Moving across the edge before the first notch makes it an ordinary
 /// pointer move: the hold lifts and the finger is ignored until it is lifted. In a corner,
@@ -24,6 +24,10 @@ struct EdgeStep: Equatable {
 /// that starts elsewhere is ignored, and so is everything while a second finger is down (a
 /// scroll, a click with two fingers) or the trackpad is pressed (a click-drag), until every
 /// finger is lifted.
+///
+/// The hold stops every pointer, a mouse's too (an event does not say which device moved it),
+/// so it lifts while the finger rests (a palm on the edge, say): `restTime` without sliding. It
+/// comes back as soon as the finger slides again.
 struct EdgeSliderTracker {
     /// Width of the left and right bands, as a share of the trackpad's width.
     static let edgeWidth: Float = 0.05
@@ -39,6 +43,11 @@ struct EdgeSliderTracker {
     static let horizontalStep: Float = 0.09
     /// Movement across the edge, as a share of the trackpad, that makes a finger a pointer move.
     static let maxDrift: Float = 0.05
+
+    /// How long a finger stays still before it rests, in seconds.
+    static let restTime: Double = 0.5
+    /// Movement, as a share of the trackpad, that is not staying still.
+    static let restDrift: Float = 0.01
 
     enum Side { case left, right, top, bottom }
 
@@ -58,6 +67,18 @@ struct EdgeSliderTracker {
         /// Set by the first notch: the edge it slides along, and where the last notch was.
         var side: Side?
         var anchor: Float = 0
+        /// Where the finger last moved to, and when; resting once it stays there `restTime`.
+        var movedX: Float
+        var movedY: Float
+        var movedAt: Double
+        var resting = false
+
+        mutating func note(_ touch: EdgeTouch, at time: Double) {
+            if abs(touch.x - movedX) > EdgeSliderTracker.restDrift || abs(touch.y - movedY) > EdgeSliderTracker.restDrift {
+                (movedX, movedY, movedAt) = (touch.x, touch.y, time)
+            }
+            resting = time - movedAt >= EdgeSliderTracker.restTime
+        }
     }
 
     private var slider: Slider?
@@ -71,14 +92,14 @@ struct EdgeSliderTracker {
         self.bottom = bottom
     }
 
-    /// Whether a slider is in progress: the pointer is held still meanwhile.
-    var holding: Bool { slider != nil }
+    /// Whether a finger is sliding: the pointer is held still meanwhile.
+    var holding: Bool { slider.map { !$0.resting } ?? false }
 
     /// Takes one frame of the trackpad, as the number of fingers on it and the first of them
-    /// (only a lone finger matters, so a frame needs no array), and whether the trackpad is
-    /// pressed; returns the notches it crossed. `pressed` is only asked for a finger that may
+    /// (only a lone finger matters, so a frame needs no array), whether the trackpad is
+    /// pressed, and the frame's time in seconds; returns the notches it crossed. `pressed` is only asked for a finger that may
     /// be a slider (it costs three calls to the window server, at every frame).
-    mutating func update(first: EdgeTouch?, count: Int, pressed: @autoclosure () -> Bool = false) -> [EdgeStep] {
+    mutating func update(first: EdgeTouch?, count: Int, pressed: @autoclosure () -> Bool = false, time: Double) -> [EdgeStep] {
         guard count > 0, let touch = first else {
             slider = nil
             ignoring = false
@@ -100,9 +121,11 @@ struct EdgeSliderTracker {
                 ignoring = true
                 return []
             }
-            slider = Slider(id: touch.id, vertical: v, horizontal: h, startX: touch.x, startY: touch.y)
+            slider = Slider(id: touch.id, vertical: v, horizontal: h, startX: touch.x, startY: touch.y,
+                            movedX: touch.x, movedY: touch.y, movedAt: time)
             return []
         }
+        current.note(touch, at: time)
         guard !pressed() else {
             slider = nil
             ignoring = true

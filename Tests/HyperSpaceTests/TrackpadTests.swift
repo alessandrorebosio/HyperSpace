@@ -53,6 +53,30 @@ private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [Edge
         #expect(tracker.holding)
     }
 
+    /// A palm resting on the edge must not hold a mouse's pointer for good.
+    @Test func aRestingFingerLetsThePointerGo() {
+        var tracker = EdgeSliderTracker(left: .brightness, right: .volume)
+        _ = tracker.update(touch(0.96, 0.50), time: 10)
+        _ = tracker.update(touch(0.96, 0.505), time: 10.4)
+        #expect(tracker.holding)
+        _ = tracker.update(touch(0.96, 0.50), time: 10.5)
+        #expect(!tracker.holding)
+        // Sliding again: held again, and the notches go on.
+        #expect(tracker.update(touch(0.96, 0.63), time: 12) == [EdgeStep(action: .volume, up: true)])
+        #expect(tracker.holding)
+        // A pause in the middle of a slide rests too.
+        _ = tracker.update(touch(0.96, 0.63), time: 12.6)
+        #expect(!tracker.holding)
+    }
+
+    @Test func aSlowSlideKeepsThePointerHeld() {
+        var tracker = EdgeSliderTracker(left: .brightness, right: .volume)
+        for frame in 0...40 {
+            _ = tracker.update(touch(0.96, 0.30 + Float(frame) * 0.005), time: Double(frame) * 0.1)
+            #expect(tracker.holding)
+        }
+    }
+
     @Test func edgeWithNothingToDoIsNotASlider() {
         var tracker = EdgeSliderTracker(left: .none, right: .volume)
         _ = tracker.update(touch(0.03, 0.50))
@@ -102,11 +126,11 @@ private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [Edge
 
     @Test func pressingTheTrackpadIsNotASlide() {
         var tracker = EdgeSliderTracker(left: .none, right: .none, bottom: .seek)
-        _ = tracker.update(first: EdgeTouch(id: 1, x: 0.50, y: 0.03), count: 1)
-        #expect(tracker.update(first: EdgeTouch(id: 1, x: 0.50, y: 0.03), count: 1, pressed: true).isEmpty)
+        _ = tracker.update(first: EdgeTouch(id: 1, x: 0.50, y: 0.03), count: 1, time: 0)
+        #expect(tracker.update(first: EdgeTouch(id: 1, x: 0.50, y: 0.03), count: 1, pressed: true, time: 0).isEmpty)
         #expect(!tracker.holding)
         // A click-drag: ignored until the finger is lifted, even once the press ends.
-        #expect(tracker.update(first: EdgeTouch(id: 1, x: 0.70, y: 0.03), count: 1).isEmpty)
+        #expect(tracker.update(first: EdgeTouch(id: 1, x: 0.70, y: 0.03), count: 1, time: 0).isEmpty)
     }
 
     /// Whether the trackpad is pressed costs calls to the window server at every frame: only
@@ -118,12 +142,12 @@ private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [Edge
         var corners = CornerTapTracker(corners: [.topRight])
         // In the middle, and that same finger moving on: never asked.
         for y: Float in [0.5, 0.55, 0.6] {
-            _ = sliders.update(first: EdgeTouch(id: 1, x: 0.5, y: y), count: 1, pressed: pressed())
+            _ = sliders.update(first: EdgeTouch(id: 1, x: 0.5, y: y), count: 1, pressed: pressed(), time: 0)
             _ = corners.update(first: EdgeTouch(id: 1, x: 0.5, y: y), count: 1, pressed: pressed(), time: 0)
         }
         #expect(asked == 0)
-        _ = sliders.update(first: nil, count: 0)
-        _ = sliders.update(first: EdgeTouch(id: 2, x: 0.97, y: 0.5), count: 1, pressed: pressed())
+        _ = sliders.update(first: nil, count: 0, time: 0)
+        _ = sliders.update(first: EdgeTouch(id: 2, x: 0.97, y: 0.5), count: 1, pressed: pressed(), time: 0)
         #expect(asked == 1)
     }
 }
@@ -209,8 +233,8 @@ private func touch(_ x: Float, _ y: Float, id: Int32 = 1) -> [EdgeTouch] { [Edge
 
 extension EdgeSliderTracker {
     /// A frame given as all its fingers, as the tests write it.
-    mutating func update(_ touches: [EdgeTouch]) -> [EdgeStep] {
-        update(first: touches.first, count: touches.count)
+    mutating func update(_ touches: [EdgeTouch], time: Double = 0) -> [EdgeStep] {
+        update(first: touches.first, count: touches.count, time: time)
     }
 }
 
