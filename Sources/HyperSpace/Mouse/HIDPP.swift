@@ -51,13 +51,50 @@ enum HIDPP {
         return stride(from: 4, to: 12, by: 2).compactMap { uint16(report, at: $0) }.filter { $0 != 0 }
     }
 
-    /// Error codes `MouseDPI` tells apart: an empty index is left alone, a mouse asleep is
-    /// waited for (its connection notice) rather than reported as a failure.
-    enum ErrorCode {
-        /// HID++ 1.0, from a receiver: the device is paired but not connected (asleep, off).
-        static let notConnected: UInt8 = 0x04
-        /// HID++ 1.0, from a receiver: nothing is paired at that index.
-        static let unknownDevice: UInt8 = 0x09
+    /// An error answering a request. The two protocol versions number their errors apart: the
+    /// same code means another thing from a receiver than from the mouse itself.
+    enum Failure: Equatable {
+        /// HID++ 1.0 (0x8F), from a receiver, about its device or itself.
+        case receiver(UInt8)
+        /// HID++ 2.0 (0xFF), from the mouse.
+        case device(UInt8)
+
+        /// The device is paired but not connected (asleep, off): the connection failed, or the
+        /// receiver has no link to it (some answer this for an index with nothing paired too).
+        static let notConnected = Failure.receiver(0x04)
+        static let unreachable = Failure.receiver(0x09)
+        /// Nothing is paired at that index.
+        static let unknownDevice = Failure.receiver(0x08)
+
+        /// Asleep or off: waited for (its connection notice) rather than reported as a failure.
+        var isAsleep: Bool { self == .notConnected || self == .unreachable }
+        /// Too busy to answer now: worth asking again.
+        var isBusy: Bool { self == .receiver(0x07) || self == .device(0x08) }
+    }
+
+    /// How a request to a mouse went: a mouse asleep (or not answering) is not a failure.
+    enum Outcome {
+        case done, asleep, rejected
+
+        init(_ reply: Reply?) {
+            switch reply {
+            case .ok?: self = .done
+            case .error(let failure)?: self = failure.isAsleep ? .asleep : .rejected
+            case nil: self = .asleep
+            }
+        }
+    }
+
+    /// HID++ 1.0: a short report reading or writing the receiver's notification flags (its
+    /// register 0x00, three bytes).
+    static let readNotifications: [UInt8] = [shortReportID, directIndex, 0x81, 0x00, 0, 0, 0]
+    static func writeNotifications(_ flags: [UInt8]) -> [UInt8] { [shortReportID, directIndex, 0x80, 0x00] + flags }
+
+    /// The flags (a `readNotifications` reply) with the wireless notices on: those telling
+    /// that a device connected or went away. Nil when they already are, or it is no such reply.
+    static func wirelessNotices(addedTo flags: [UInt8]) -> [UInt8]? {
+        guard flags.count >= 3, flags[1] & 0x01 == 0 else { return nil }
+        return [flags[0], flags[1] | 0x01, flags[2]]
     }
 
     /// A long report asking `function` of the feature at `featureIndex` of device `index`.
@@ -70,7 +107,7 @@ enum HIDPP {
     enum Reply: Equatable {
         /// The reply's parameters.
         case ok([UInt8])
-        case error(UInt8)
+        case error(Failure)
     }
 
     /// What `report` says about `request`: its reply, an error answering it, or nil when it is
@@ -81,7 +118,7 @@ enum HIDPP {
         if report[2] == request[2], report[3] == request[3] { return .ok(Array(report[4...])) }
         // HID++ 2.0 errors (0xFF) and HID++ 1.0 ones (0x8F, from a receiver about its device).
         if report[2] == 0xFF || report[2] == 0x8F, report.count >= 6, report[3] == request[2], report[4] == request[3] {
-            return .error(report[5])
+            return .error(report[2] == 0xFF ? .device(report[5]) : .receiver(report[5]))
         }
         return nil
     }

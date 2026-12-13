@@ -20,9 +20,31 @@ import Testing
         #expect(HIDPP.reply(to: request, in: [0x11, 2, 14, 0x30 | HIDPP.softwareID, 0]) == nil)
         #expect(HIDPP.reply(to: request, in: [0x11, 2, 14, 0x21, 0]) == nil)
         // HID++ 2.0 error, and a receiver's HID++ 1.0 one (the device is asleep).
-        #expect(HIDPP.reply(to: request, in: [0x11, 2, 0xFF, 14, 0x20 | HIDPP.softwareID, 0x05, 0]) == .error(5))
-        #expect(HIDPP.reply(to: request, in: [0x10, 2, 0x8F, 14, 0x20 | HIDPP.softwareID, HIDPP.ErrorCode.notConnected, 0])
-                == .error(HIDPP.ErrorCode.notConnected))
+        #expect(HIDPP.reply(to: request, in: [0x11, 2, 0xFF, 14, 0x20 | HIDPP.softwareID, 0x05, 0]) == .error(.device(5)))
+        #expect(HIDPP.reply(to: request, in: [0x10, 2, 0x8F, 14, 0x20 | HIDPP.softwareID, 0x04, 0])
+                == .error(.notConnected))
+    }
+
+    /// The same code from a receiver (HID++ 1.0) and from the mouse (2.0) is not the same error.
+    @Test func errorsOfTheTwoVersionsAreToldApart() {
+        #expect(HIDPP.Failure.unknownDevice == .receiver(0x08))
+        #expect(HIDPP.Outcome(.error(.receiver(0x09))) == .asleep)
+        #expect(HIDPP.Outcome(.error(.receiver(0x04))) == .asleep)
+        #expect(HIDPP.Outcome(.error(.device(0x09))) == .rejected)
+        #expect(HIDPP.Outcome(.error(.device(0x04))) == .rejected)
+        #expect(HIDPP.Outcome(nil) == .asleep)
+        #expect(HIDPP.Outcome(.ok([])) == .done)
+        #expect(HIDPP.Failure.receiver(0x07).isBusy && HIDPP.Failure.device(0x08).isBusy)
+        #expect(!HIDPP.Failure.unknownDevice.isBusy)
+    }
+
+    @Test func wirelessNoticesAreAddedToTheReceiversFlags() {
+        #expect(HIDPP.wirelessNotices(addedTo: [0x00, 0x08, 0x02]) == [0x00, 0x09, 0x02])
+        #expect(HIDPP.wirelessNotices(addedTo: [0x00, 0x01, 0x00]) == nil)
+        #expect(HIDPP.wirelessNotices(addedTo: [0x00]) == nil)
+        let read: [UInt8] = [0x10, 0xFF, 0x81, 0x00, 0x00, 0x08, 0x02]
+        #expect(HIDPP.reply(to: HIDPP.readNotifications, in: read) == .ok([0x00, 0x08, 0x02]))
+        #expect(HIDPP.writeNotifications([0, 1, 0]) == [0x10, 0xFF, 0x80, 0x00, 0, 1, 0])
     }
 
     @Test func connectionNotices() {

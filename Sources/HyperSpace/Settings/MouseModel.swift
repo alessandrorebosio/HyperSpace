@@ -157,7 +157,7 @@ final class MouseModel: ObservableObject, RuleListModel {
             for (id, value) in adjusted { dpiPresets.update(id: id) { $0.value = value } }
         }
         if saved, let used, let index = dpiPresets.firstIndex(where: { $0.id == used }) {
-            useDPIPreset(index)
+            mouseDPI.select(index, of: dpiPresets.map(\.value))
         }
     }
 
@@ -173,7 +173,7 @@ final class MouseModel: ObservableObject, RuleListModel {
             dpiPresets.remove(at: index)
             newActive = Self.activeAfterRemoving(index, active: active, remaining: dpiPresets.count)
         }
-        if saved, let newActive, newActive != active { useDPIPreset(newActive) }
+        if saved, let newActive, newActive != active { mouseDPI.select(newActive, of: dpiPresets.map(\.value)) }
     }
 
     /// Makes preset `index` the one in use now (it is not part of the file).

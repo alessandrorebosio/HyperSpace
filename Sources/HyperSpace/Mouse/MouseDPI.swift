@@ -46,6 +46,8 @@ final class MouseDPI {
 
     private static let activeKey = "mouseDPIPreset"
     private static let replyTimeout: DispatchTimeInterval = .milliseconds(1500)
+    private static let busyRetries = 2
+    private static let busyDelay: TimeInterval = 0.1
     private static let reconnectSettle: DispatchTimeInterval = .milliseconds(600)
     private static let wakeSettle: DispatchTimeInterval = .seconds(3)
     /// The longest quitting waits for the DPI buttons to go back: a logout must not stall on
@@ -88,19 +90,6 @@ final class MouseDPI {
     /// request, so the buttons' release does not wait behind them.
     private let quitting = OSAllocatedUnfairLock(initialState: false)
     private var isQuitting: Bool { quitting.withLock { $0 } }
-
-    /// How a request to a mouse went: a mouse asleep (or not answering) is not a failure.
-    private enum Outcome {
-        case done, asleep, rejected
-
-        init(_ reply: HIDPP.Reply?) {
-            switch reply {
-            case .ok?: self = .done
-            case .error(HIDPP.ErrorCode.notConnected)?, nil: self = .asleep
-            case .error?: self = .rejected
-            }
-        }
-    }
 
     /// The request waiting for its reply, answered from the reports queue.
     private final class Pending {
@@ -169,6 +158,15 @@ final class MouseDPI {
         guard !mice.isEmpty, let index = step.index(from: active, count: presets.count) else { return }
         select(index)
         onSwitch?(presets[index], index, presets.count)
+    }
+
+    /// Makes preset `index` of `presets`, just saved by the settings, the active one: at once,
+    /// not from the presets known before, whose value there may be another (the config's
+    /// reload then brings the same ones).
+    func select(_ index: Int, of presets: [Int]) {
+        guard presets.indices.contains(index) else { return }
+        self.presets = presets
+        select(index)
     }
 
     /// Makes preset `index` the active one (the settings' choice, or an action).
@@ -266,9 +264,11 @@ final class MouseDPI {
     private func added(_ device: IOHIDDevice) {
         let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
         // Behind a receiver (Unifying, Bolt, Lightspeed) a device has an index of its own.
-        let indexes = product.localizedCaseInsensitiveContains("receiver") ? Array(HIDPP.receiverIndexes) : [HIDPP.directIndex]
+        let isReceiver = product.localizedCaseInsensitiveContains("receiver")
+        let indexes = isReceiver ? Array(HIDPP.receiverIndexes) : [HIDPP.directIndex]
         log.info("mouse DPI: looking behind \(product, privacy: .public)")
         work.async { [self] in
+            if isReceiver { askForNotices(device) }
             for index in indexes { probe(device, index: index) }
         }
     }
@@ -315,17 +315,30 @@ final class MouseDPI {
 
     // MARK: - Work queue
 
+    /// Has a receiver tell when its devices connect and go away: without it a mouse waking up
+    /// would not get its DPI back. The receiver's other notices stay as they are; it forgets
+    /// this when unplugged.
+    private func askForNotices(_ receiver: IOHIDDevice) {
+        guard !isQuitting, case .ok(let flags)? = send(receiver, HIDPP.readNotifications) else {
+            log.info("mouse DPI: the receiver does not tell its notices")
+            return
+        }
+        guard let wanted = HIDPP.wirelessNotices(addedTo: flags) else { return }
+        let reply = send(receiver, HIDPP.writeNotifications(wanted))
+        log.info("mouse DPI: the receiver's connection notices \(HIDPP.Outcome(reply) == .done ? "switched on" : "stay off", privacy: .public)")
+    }
+
     /// Asks device `index` for its Adjustable DPI feature: a mouse that has one is a target,
     /// and gets the wanted DPI.
     private func probe(_ device: IOHIDDevice, index: UInt8, wirelessPID: Int? = nil) {
         let first = ask(device, index, 0, function: 0, HIDPP.uint16(Int(HIDPP.Feature.adjustableDPI.rawValue)))
         switch first {
-        case .error(HIDPP.ErrorCode.unknownDevice)?:
+        case .error(.unknownDevice)?:
             // Nothing paired at this index: no more requests to it.
             return
-        case .error(HIDPP.ErrorCode.notConnected)?:
-            // Paired but asleep or off: probed when its connection notice comes.
-            log.info("mouse DPI: device \(index) is asleep; looked at when it connects")
+        case .error(let failure)? where failure.isAsleep:
+            // Asleep, off, or nothing paired: probed when its connection notice comes.
+            log.info("mouse DPI: device \(index) is not reachable (asleep, off or none paired); looked at when it connects")
             return
         default:
             log.debug("mouse DPI: device \(index) answers \(String(describing: first), privacy: .public)")
@@ -359,6 +372,7 @@ final class MouseDPI {
         }
         guard notice.linked else {
             targets[index].asleep = true
+            releaseButton(of: targets[index])
             return
         }
         if let known = targets[index].wirelessPID, let pid = notice.wirelessPID, known != pid {
@@ -389,7 +403,7 @@ final class MouseDPI {
     /// Gives target `index` the DPI, diverting its button first when `divertButton`, and
     /// notes whether it answered.
     @discardableResult
-    private func give(_ index: Int, _ dpi: Int, divertButton: Bool) -> Outcome {
+    private func give(_ index: Int, _ dpi: Int, divertButton: Bool) -> HIDPP.Outcome {
         let target = targets[index]
         let diverted = divertButton ? divert(target, true) : .done
         // Asleep: the DPI would only time out too; it is set when the mouse connects.
@@ -413,18 +427,26 @@ final class MouseDPI {
         return nil
     }
 
+    /// The link went down: the button's release will not be heard, so it counts as up.
+    private func releaseButton(of target: Target) {
+        guard let feature = target.buttonFeature else { return }
+        let source = ButtonSource(device: ObjectIdentifier(target.device), index: target.index, feature: feature)
+        buttons.withLock { if $0[source] != nil { $0[source] = false } }
+    }
+
     /// Sends the DPI button's presses to us (`on`), or gives it back to the mouse. Not kept by
     /// the mouse: done again whenever it gets the DPI after connecting.
     @discardableResult
-    private func divert(_ target: Target, _ on: Bool) -> Outcome {
+    private func divert(_ target: Target, _ on: Bool) -> HIDPP.Outcome {
         guard let feature = target.buttonFeature else { return .done }
         let source = ButtonSource(device: ObjectIdentifier(target.device), index: target.index, feature: feature)
         let reply = send(target.device, target.index, feature, function: 3, HIDPP.reporting(control: HIDPP.dpiSwitchControl, divert: on))
-        let outcome = Outcome(reply)
+        let outcome = HIDPP.Outcome(reply)
         switch outcome {
         case .done:
             buttons.withLock { buttons in
-                if on { buttons[source] = buttons[source] ?? false } else { buttons[source] = nil }
+                // Up: a release missed while the link was down must not eat the next press.
+                buttons[source] = on ? false : nil
             }
             log.info("mouse DPI: \(target.name, privacy: .public) DPI button \(on ? "switches the presets" : "back to the mouse", privacy: .public)")
         case .asleep:
@@ -435,11 +457,11 @@ final class MouseDPI {
         return outcome
     }
 
-    private func set(_ target: Target, _ dpi: Int) -> Outcome {
+    private func set(_ target: Target, _ dpi: Int) -> HIDPP.Outcome {
         let value = target.range.nearest(dpi)
         for sensor in 0..<target.sensors {
             let reply = send(target.device, target.index, target.feature, function: 3, [UInt8(sensor)] + HIDPP.uint16(value))
-            let outcome = Outcome(reply)
+            let outcome = HIDPP.Outcome(reply)
             switch outcome {
             case .done: continue
             case .asleep:
@@ -475,14 +497,26 @@ final class MouseDPI {
         isQuitting ? nil : send(device, index, feature, function: function, params)
     }
 
-    /// Sends one request and waits for its reply; nil when the device does not answer.
+    /// Sends one request and waits for its reply, asking again (`busyRetries` times) a device
+    /// that is busy; nil when it does not answer.
     private func send(_ device: IOHIDDevice, _ index: UInt8, _ feature: UInt8, function: UInt8, _ params: [UInt8] = []) -> HIDPP.Reply? {
         let request = HIDPP.request(index: index, featureIndex: feature, function: function, params: params)
+        var reply = send(device, request)
+        for _ in 0..<Self.busyRetries {
+            guard case .error(let failure)? = reply, failure.isBusy, !isQuitting else { break }
+            Thread.sleep(forTimeInterval: Self.busyDelay)
+            reply = send(device, request)
+        }
+        return reply
+    }
+
+    /// Sends `request`, a whole report, once.
+    private func send(_ device: IOHIDDevice, _ request: [UInt8]) -> HIDPP.Reply? {
         let waiting = Pending(device: device, request: request)
         pending.withLock { $0 = waiting }
-        let result = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(HIDPP.longReportID), request, request.count)
+        let result = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(request[0]), request, request.count)
         guard result == kIOReturnSuccess else {
-            log.error("mouse DPI: send to device \(index) failed (IOKit error \(result))")
+            log.error("mouse DPI: send to device \(request[1]) failed (IOKit error \(result))")
             pending.withLock { $0 = nil }
             return nil
         }
