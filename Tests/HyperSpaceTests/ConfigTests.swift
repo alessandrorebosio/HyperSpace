@@ -270,7 +270,7 @@ import Testing
         let scroll = try config(#"{ "mouse": { "reverseScroll": true } }"#).tap.eventMask
         #expect(maskHas(scroll, .scrollWheel) && !maskHas(scroll, .keyDown))
         let buttons = try config(#"{ "mouse": { "buttons": [ { "button": 3, "action": "navigate back" } ] } }"#).tap.eventMask
-        #expect(maskHas(buttons, .otherMouseDown) && maskHas(buttons, .otherMouseUp) && !maskHas(buttons, .leftMouseDown))
+        #expect(maskHas(buttons, .otherMouseDown) && maskHas(buttons, .otherMouseDragged) && maskHas(buttons, .otherMouseUp) && !maskHas(buttons, .leftMouseDown))
         let drag = try config(#"{ "mouse": { "dragModifier": "cmd+ctrl" } }"#).tap.eventMask
         #expect(maskHas(drag, .leftMouseDragged) && maskHas(drag, .rightMouseDragged) && maskHas(drag, .leftMouseUp))
     }

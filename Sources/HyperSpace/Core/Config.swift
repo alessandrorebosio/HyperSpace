@@ -195,7 +195,7 @@ struct TapConfig: Equatable {
             add(.scrollWheel)
         }
         if buttonTable.contains(where: { $0 >= 0 }) {
-            add(.otherMouseDown); add(.otherMouseUp)
+            add(.otherMouseDown); add(.otherMouseDragged); add(.otherMouseUp)
         }
         if reverseScroll {
             add(.scrollWheel)
