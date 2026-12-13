@@ -558,3 +558,28 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
         #expect(health.text == words)
     }
 }
+
+/// What the settings' title bar shows as the page scrolls under it (32 pt high here).
+@Suite struct PageScrollTests {
+    private func state(heroY: CGFloat) -> [Bool] {
+        let state = PageScroll.state(hero: CGRect(x: 230, y: heroY, width: 640, height: 44), barHeight: 32)
+        return [state.underBar, state.heroHidden]
+    }
+
+    @Test func theBarFollowsTheHero() {
+        #expect(state(heroY: 68) == [false, false]) // at the top: the card starts 20 pt below the bar
+        #expect(state(heroY: 38) == [true, false])  // the card is under it, the title still in sight
+        #expect(state(heroY: -60) == [true, true])
+    }
+
+    @Test func nothingShowsUntilTheHeroTellsItsPlace() {
+        let scroll = PageScroll()
+        scroll.barHeight = 32
+        #expect(!scroll.isUnderBar && !scroll.hidesHero)
+        scroll.heroMoved(to: CGRect(x: 230, y: -60, width: 640, height: 44))
+        #expect(scroll.isUnderBar && scroll.hidesHero && scroll.leading == 230)
+        // Another page, at its top.
+        scroll.heroMoved(to: CGRect(x: 230, y: 68, width: 640, height: 44))
+        #expect(!scroll.isUnderBar && !scroll.hidesHero)
+    }
+}

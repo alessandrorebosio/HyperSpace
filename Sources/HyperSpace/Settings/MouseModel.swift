@@ -239,7 +239,10 @@ final class MouseModel: ObservableObject, RuleListModel {
             ("Toggle Full Screen", "key ctrl+cmd+f"),
             ("Lock Screen", "key ctrl+cmd+q"),
         ]),
-        ("Pointer Speed", dpiActions.map { (name: $0.title, action: $0.action) }),
+        ("Pointer Speed", [
+            (Wording.nextDPIPreset, "dpi next"),
+            (Wording.previousDPIPreset, "dpi previous"),
+        ]),
         ("Media", [
             ("Play / Pause", "media play_pause"),
             ("Next Track", "media next"),
@@ -250,13 +253,6 @@ final class MouseModel: ObservableObject, RuleListModel {
             ("Brightness Up", "media brightness_up"),
             ("Brightness Down", "media brightness_down"),
         ]),
-    ]
-
-    /// The DPI actions: ready-made actions of the buttons, and the shortcuts of the DPI section
-    /// (bindings of `keyboard.bindings`, written by `TilingModel` like the window shortcuts).
-    static let dpiActions: [(title: String, action: String)] = [
-        (Wording.nextDPIPreset, "dpi next"),
-        (Wording.previousDPIPreset, "dpi previous"),
     ]
 
     /// The ready-made actions, grouped for a menu (a mouse button's, a trackpad corner's), built once.

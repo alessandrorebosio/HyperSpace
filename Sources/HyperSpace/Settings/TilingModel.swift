@@ -113,17 +113,15 @@ final class TilingModel: FileBackedModel {
         ]),
     ]
 
-    /// Every action with an editable shortcut, in page order: the window actions of the
-    /// Shortcuts page, then the DPI actions of the Mouse page (`MouseModel.dpiActions`), which
-    /// are `keyboard.bindings` entries too. The single source the pages and the saved bindings
-    /// derive from.
+    /// Every action with an editable shortcut, in the Shortcuts page's order. The
+    /// single source the page and the saved bindings derive from.
     static let shortcutActions: [String] = {
         var all: [String] = []
         for group in pairedShortcuts {
             for row in group.rows { all += [row.actions.0, row.actions.1] }
         }
         for group in singleShortcuts { all += group.items.map(\.action) }
-        return all + MouseModel.dpiActions.map(\.action)
+        return all
     }()
 
     static let togglePrefix = "scratchpad "

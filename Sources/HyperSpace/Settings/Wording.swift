@@ -19,8 +19,8 @@ enum Wording {
     static let copyDebugInfo = "Copy Debug Info"
     /// The menu bar icon's tooltip while tiling is off ("HyperSpace — tiling is off").
     static let tilingIsOff = "tiling is off"
-    /// The `dpi next` / `dpi previous` actions: the Mouse page's shortcuts and the ready-made
-    /// actions of the buttons and corners.
+    /// The `dpi next` / `dpi previous` actions: ready-made actions of the buttons and corners,
+    /// named by the Mouse page's footer too.
     static let nextDPIPreset = "Next DPI Preset"
     static let previousDPIPreset = "Previous DPI Preset"
     static let lockKeyboard = "Lock Keyboard"
@@ -41,8 +41,9 @@ enum Wording {
 enum Metrics {
     /// Between a row's label and its control, and the least gap a `Spacer` keeps there.
     static let rowGap: CGFloat = 12
-    /// Between the parts of a rule row (caps, arrow, menu).
+    /// Between the parts of a rule row (caps, arrow).
     static let ruleSpacing: CGFloat = 8
+    static let keyCapHeight: CGFloat = 24
     /// The least width of a remap's key caps.
     static let keyCapWidth: CGFloat = 96
     /// The least width of a mouse button's cap, and of its action's.

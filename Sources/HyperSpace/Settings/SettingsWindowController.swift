@@ -147,6 +147,8 @@ struct SettingsRoot: View {
     /// Not observed here: a change of General (the login switch, the file's path) would redraw
     /// the whole window. `PermissionGate` and `SidebarStatus` observe it.
     let general: GeneralModel
+    /// Not observed here either: only the page's title bar follows the scroll.
+    private let scroll = PageScroll()
 
     private typealias Page = SettingsNavigation.Page
 
@@ -178,7 +180,7 @@ struct SettingsRoot: View {
             PermissionGate(general: general, needsPermission: page.needsPermission) {
                 switch page {
                 case .keyboard: KeyboardView(model: keyboard)
-                case .mouse: MouseView(model: mouse, store: tiling)
+                case .mouse: MouseView(model: mouse)
                 case .trackpad: TrackpadView(model: trackpad)
                 case .tiling: TilingView(store: tiling, model: tiling.options)
                 case .workspaces:
@@ -192,7 +194,8 @@ struct SettingsRoot: View {
                 case .general: GeneralView(model: general)
                 }
             }
-            .navigationTitle(page.title)
+            .environment(\.pageScroll, scroll)
+            .overlay(alignment: .top) { PageBar(scroll: scroll, page: page) }
         }
         .environment(\.openConfig, general.actions.openConfig)
         .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
@@ -254,8 +257,8 @@ private struct SidebarStatus: View {
     }
 }
 
-/// Liquid Glass: no opaque toolbar band; the content scrolls under the title bar like in
-/// the system apps.
+/// No toolbar band of the system's: the content scrolls under the title bar, whose background
+/// and title are the page's (`PageBar`).
 private struct GlassToolbar: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 14, *) {
@@ -308,7 +311,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if window == nil {
             let models = SettingsModels(remapper: remapper, eventTap: eventTap, mouseDPI: mouseDPI, actions: actions)
             let navigation = SettingsNavigation()
-            navigation.onSwitch = { [weak self] in self?.models?.stopCaptures() }
+            navigation.onSwitch = { [weak self, unowned navigation] in
+                self?.models?.stopCaptures()
+                self?.window?.title = navigation.page.title
+            }
             let root = SettingsRoot(navigation: navigation, models: models)
             let window = Self.makeWindow(root, size: Self.defaultSize)
             window.delegate = self
@@ -348,18 +354,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let controller = NSHostingController(rootView: root)
         // Only a minimum size: the preferred size would pin the window and block resizing.
         controller.sizingOptions = [.minSize]
-        // SwiftUI owns the toolbar and the title (the page's), so the sidebar is the system
+        // SwiftUI owns the toolbar, so the sidebar is the system
         // Liquid Glass one and lines up with the window controls. This only takes when the
         // controller is set on an existing window, not with NSWindow(contentViewController:).
-        if #available(macOS 14, *) { controller.sceneBridgingOptions = [.all] }
+        if #available(macOS 14, *) { controller.sceneBridgingOptions = [.toolbars] }
 
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.contentViewController = controller
-        if #unavailable(macOS 14) { window.title = "HyperSpace" }
         window.toolbarStyle = .unified
         window.titlebarAppearsTransparent = true
+        // The page's name, for VoiceOver and the Window menu: `PageBar` draws it. (Not bridged
+        // from SwiftUI, which would show it again.)
+        window.title = root.navigation.page.title
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.contentMinSize = minimumSize
         window.setContentSize(size)

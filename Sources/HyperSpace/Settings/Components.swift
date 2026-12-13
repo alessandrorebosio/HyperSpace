@@ -64,9 +64,6 @@ struct SettingsPage<Accessory: View, Content: View>: View {
     let page: SettingsNavigation.Page
     /// What keeps the page from saving: its model's.
     let status: SaveStatus
-    /// Another model's save status, for a page that also writes through it (the Mouse page's
-    /// DPI shortcuts are bindings, written by the window pages' model).
-    var otherStatus: SaveStatus?
     /// The permission notice's line, when the page says more than the default one.
     var permissionDetail: String?
     /// The window pages: *Tiling is off* while it is.
@@ -74,11 +71,10 @@ struct SettingsPage<Accessory: View, Content: View>: View {
     let accessory: Accessory
     let content: Content
 
-    init(page: SettingsNavigation.Page, status: SaveStatus, otherStatus: SaveStatus? = nil, permissionDetail: String? = nil,
+    init(page: SettingsNavigation.Page, status: SaveStatus, permissionDetail: String? = nil,
          tiling: TilingOptionsModel? = nil, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
         self.page = page
         self.status = status
-        self.otherStatus = otherStatus
         self.permissionDetail = permissionDetail
         self.tiling = tiling
         self.accessory = accessory()
@@ -94,7 +90,6 @@ struct SettingsPage<Accessory: View, Content: View>: View {
                 PermissionNotice()
             }
             SaveErrorNotice(status: status)
-            if let otherStatus { SaveErrorNotice(status: otherStatus, unlessShownBy: status) }
             if let tiling { TilingOffNotice(model: tiling) }
             content
         }
@@ -103,9 +98,9 @@ struct SettingsPage<Accessory: View, Content: View>: View {
 }
 
 extension SettingsPage where Accessory == EmptyView {
-    init(page: SettingsNavigation.Page, status: SaveStatus, otherStatus: SaveStatus? = nil, permissionDetail: String? = nil,
+    init(page: SettingsNavigation.Page, status: SaveStatus, permissionDetail: String? = nil,
          tiling: TilingOptionsModel? = nil, @ViewBuilder content: () -> Content) {
-        self.init(page: page, status: status, otherStatus: otherStatus, permissionDetail: permissionDetail, tiling: tiling,
+        self.init(page: page, status: status, permissionDetail: permissionDetail, tiling: tiling,
                   accessory: { EmptyView() }, content: content)
     }
 }
@@ -150,6 +145,7 @@ struct HeroRow<Icon: View, Accessory: View>: View {
             Spacer(minLength: Metrics.rowGap)
             accessory
         }
+        .modifier(HeroTracker())
     }
 }
 
@@ -548,21 +544,10 @@ extension EnvironmentValues {
 /// redraws this notice, not the page.
 struct SaveErrorNotice: View {
     @ObservedObject var status: SaveStatus
-    /// Another notice above on the page: the same problem (a syntax error both models
-    /// report) shows once.
-    @ObservedObject private var above: SaveStatus
     @Environment(\.openConfig) private var openConfig
 
-    init(status: SaveStatus, unlessShownBy above: SaveStatus? = nil) {
-        self.status = status
-        self.above = above ?? SaveErrorNotice.none
-    }
-
-    /// No notice above.
-    private static let none = SaveStatus()
-
     var body: some View {
-        if let problem = status.problem, problem != above.problem {
+        if let problem = status.problem {
             Section {
                 NoticeRow(symbol: Wording.warningSymbol, color: .red, title: problem.title,
                           detail: problem.message, button: Wording.editConfig, action: openConfig)
@@ -625,6 +610,9 @@ struct KeyCap: View {
     var minWidth: CGFloat = 36
     var placeholder = false
     var active = false
+    /// Room at the sides for a `GroupedChoiceMenu` laid over the cap's end (the same on both,
+    /// so the text stays centred).
+    var holdsMenu = false
     let action: () -> Void
 
     var body: some View {
@@ -639,8 +627,8 @@ struct KeyCap: View {
             }
             .font(.system(.body, design: .rounded).weight(.medium))
             .foregroundStyle(active ? Color.accentColor : (placeholder ? Color.secondary : Color.primary))
-            .padding(.horizontal, 10)
-            .frame(height: 24)
+            .padding(.horizontal, holdsMenu ? GroupedChoiceMenu.width : 10)
+            .frame(height: Metrics.keyCapHeight)
             .frame(width: width)
             .frame(minWidth: minWidth)
             .background(KeyCapBackground(active: active))
@@ -768,11 +756,15 @@ struct ChoiceGroup {
     let items: [(label: String, value: String)]
 }
 
-/// The small ▾ next to a key cap, for picking instead of pressing: a long, fixed list in
+/// The small ▾ inside a key cap, at its end (an overlay of a cap that `holdsMenu`), for picking
+/// instead of pressing: a long, fixed list in
 /// submenus (every key, the ready-made actions) and an optional last item after a divider.
 /// The list never changes, so the menu is only built again for another owner (`==`): a key
 /// press while recording redraws every row, not this.
 struct GroupedChoiceMenu: View, Equatable {
+    /// The part of the cap that opens the menu.
+    static let width: CGFloat = 26
+
     /// What the menu belongs to (a rule).
     let id: AnyHashable
     let help: String
@@ -799,12 +791,25 @@ struct GroupedChoiceMenu: View, Equatable {
                 Button(last.label) { choose(last.value) }
             }
         } label: {
-            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .frame(width: Self.width, height: Metrics.keyCapHeight)
+                .contentShape(Rectangle())
         }
-        .modifier(BorderedMenu())
-        .controlSize(.small)
+        .modifier(PlainMenu())
         .help(help)
         .accessibilityLabel(label ?? help)
+    }
+}
+
+/// A menu that is only its label: the cap under it is its frame.
+private struct PlainMenu: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        } else {
+            content.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .frame(width: GroupedChoiceMenu.width, height: Metrics.keyCapHeight)
+        }
     }
 }
 

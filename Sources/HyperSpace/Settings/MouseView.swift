@@ -1,28 +1,11 @@
 import SwiftUI
 
-/// The Mouse page: scroll direction, the DPI presets with their shortcuts, and the actions of
-/// the extra buttons.
+/// The Mouse page: scroll direction, the DPI presets and the actions of the extra buttons.
 struct MouseView: View {
     @ObservedObject var model: MouseModel
-    /// The writer of the bindings, for the DPI shortcuts (as on the window pages).
-    let store: TilingModel
-    /// The shortcut cap being recorded and the shortcuts used twice: a change of either
-    /// redraws the DPI shortcuts.
-    @ObservedObject var capture: FieldCapture<TilingModel.Field>
-    @ObservedObject var conflicts: ShortcutConflicts
-    /// The DPI shortcuts' values live in the store's page model.
-    @ObservedObject var shortcuts: ShortcutsModel
-
-    init(model: MouseModel, store: TilingModel) {
-        self.model = model
-        self.store = store
-        capture = store.capture
-        conflicts = store.conflicts
-        shortcuts = store.shortcuts
-    }
 
     var body: some View {
-        SettingsPage(page: .mouse, status: model.saveStatus, otherStatus: store.saveStatus) {
+        SettingsPage(page: .mouse, status: model.saveStatus) {
             Section {
                 SwitchRow(title: "Reverse scroll wheel", detail: "Wheel mice only: trackpads keep the system direction.",
                           isOn: model.reverseScroll, set: model.setReverseScroll)
@@ -32,16 +15,13 @@ struct MouseView: View {
 
             Section {
                 DPIDevicesRow(mice: model.dpiMice)
-                // Presets and their shortcuts only for a mouse that takes them.
+                // Presets only for a mouse that takes them.
                 if !model.dpiMice.isEmpty {
                     if model.dpiPresets.isEmpty {
                         EmptyRow(symbol: "dial.low", text: "No presets: the mouse keeps its own DPI")
                     }
                     ForEach(Array(model.dpiPresets.enumerated()), id: \.element.id) { index, preset in
                         DPIPresetRow(model: model, index: index, preset: preset, active: index == model.activeDPIPreset)
-                    }
-                    ForEach(MouseModel.dpiActions, id: \.action) { item in
-                        ShortcutRow(title: item.title, cap: ShortcutCap(store: store, name: item.title, action: item.action))
                     }
                 }
             } header: {
@@ -54,7 +34,7 @@ struct MouseView: View {
             } footer: {
                 SectionFooter(model.dpiMice.isEmpty
                     ? "The presets show once a mouse whose DPI can be set connects."
-                    : "Up to \(Config.maxDPIPresets) presets; the mouse gets the one in use again when it reconnects. \(Wording.nextDPIPreset) and \(Wording.previousDPIPreset) switch while you work, from their shortcuts or a button below. " + ShortcutRecorder.hint)
+                    : "Up to \(Config.maxDPIPresets) presets; the mouse gets the one in use again when it reconnects. \(Wording.nextDPIPreset) and \(Wording.previousDPIPreset) switch while you work, from a button below.")
             }
 
             Section {
@@ -104,11 +84,11 @@ private struct MouseRuleRow: View {
     }
 
     private var actionCap: some View {
-        HStack(spacing: Metrics.ruleSpacing) {
-            KeyCap(label: "Action of \(name)", text: actionText, minWidth: Metrics.actionCapWidth, placeholder: rule.action.isEmpty,
-                   active: capture.field == .second(rule.id)) {
-                model.toggleCapture(.second(rule.id))
-            }
+        KeyCap(label: "Action of \(name)", text: actionText, minWidth: Metrics.actionCapWidth, placeholder: rule.action.isEmpty,
+               active: capture.field == .second(rule.id), holdsMenu: true) {
+            model.toggleCapture(.second(rule.id))
+        }
+        .overlay(alignment: .trailing) {
             GroupedChoiceMenu(id: rule.id, help: "Choose an action", label: "Choose the action of \(name)", groups: MouseModel.presetGroups,
                               last: (label: "Disable Button", value: "none")) { model.setAction($0, for: rule.id) }
                 .equatable()

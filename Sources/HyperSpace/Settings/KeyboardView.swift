@@ -110,11 +110,13 @@ private struct RuleRow: View {
             }
             RuleArrow()
             KeyCap(label: "\(name) becomes", text: targetText, minWidth: Metrics.keyCapWidth, placeholder: rule.to.isEmpty,
-                   active: capture.field == .second(rule.id)) {
+                   active: capture.field == .second(rule.id), holdsMenu: true) {
                 model.toggleCapture(.second(rule.id))
             }
-            GroupedChoiceMenu(id: rule.id, help: "Choose from all keys", label: "Choose what \(name) becomes", groups: Self.keyGroups) { model.setTarget($0, for: rule.id) }
-                .equatable()
+            .overlay(alignment: .trailing) {
+                GroupedChoiceMenu(id: rule.id, help: "Choose from all keys", label: "Choose what \(name) becomes", groups: Self.keyGroups) { model.setTarget($0, for: rule.id) }
+                    .equatable()
+            }
         }
     }
 
