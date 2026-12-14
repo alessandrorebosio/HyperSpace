@@ -93,7 +93,8 @@ extension WindowManager {
         scoped {
             guard let session = dragState.session else { return }
             dragState.session = nil
-            // Whatever was dragged: the retiles asked for meanwhile were held back.
+            // Whatever was dragged: the retiles asked for meanwhile were held back. Scheduled,
+            // not at once: the last drag write may still be on its way to the app.
             defer { scheduleRetile() }
             // Floating and scratchpad windows stay where they are dropped.
             guard running, let id = session.id, let window = windows[id], takesTile(window) else { return }
@@ -111,22 +112,22 @@ extension WindowManager {
                 let front = under.count > 1 ? WindowList.onScreen().map(\.id) : []
                 if let target = under.min(by: { (front.firstIndex(of: $0.0.id) ?? .max) < (front.firstIndex(of: $1.0.id) ?? .max) }) {
                     exchange(window, target.0)
-                } else if let screen = currentScreens().first(where: { $0.frame.contains(point) }),
+                } else if let screen = currentScreens().first(containing: point),
                           let workspace = displayed[screen.id], workspace != window.workspace {
                     setWorkspace(workspace, of: window)
                 }
             case .resize:
                 // Resizing a tiled window drags the master/stack split instead (tall and wide only).
                 guard let frame = bounds[id], let screen = currentScreens().screen(for: frame) else { break }
-                var state = state(for: screen.id)
+                var state = state(for: screen)
                 guard state.layout == .tall || state.layout == .wide else { break }
                 let isMaster = tiledWindows(in: window.workspace, bounds: bounds).first === window
                 // Shares of the layout's area, as the resize shortcut counts them.
                 let area = area(of: screen)
                 let dragged = state.layout == .tall ? point.x - session.start.x : point.y - session.start.y
-                let delta = Self.ratioShare(of: dragged, in: area, layout: state.layout)
+                let delta = Self.ratioShare(of: dragged, in: area, layout: state.layout, gap: config.gap)
                 state.adjustRatio(by: isMaster ? delta : -delta)
-                setState(state, for: screen.id)
+                setState(state, for: screen)
             }
         }
     }

@@ -6,8 +6,9 @@ import Foundation
 // the user's config (`~/.config/hyperspace`, `~/.hyperspace`), workspaces.json or UserDefaults,
 // and none creates a Settings page model (they save to the real config).
 
+/// The config `json` holds, read as the file is (unknown keys are errors).
 func config(_ json: String) throws -> Config {
-    try Config(JSONDecoder().decode(RawConfig.self, from: Data(json.utf8)))
+    try Config.parse(Data(json.utf8))
 }
 
 /// The action bound to a shortcut, if any.
@@ -55,10 +56,10 @@ private func makeTemporaryDirectory() throws -> URL {
 }
 
 /// Waits, yielding the main actor (where the watchers and the schedulers run), until
-/// `condition` holds or `timeout` seconds pass. The bound is generous: a slow machine only waits longer.
+/// `condition` holds or 10 s pass. The bound is generous: a slow machine only waits longer.
 @MainActor
-func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async {
-    let end = Date().addingTimeInterval(timeout)
+func waitUntil(_ condition: () -> Bool) async {
+    let end = Date().addingTimeInterval(10)
     while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
 }
 

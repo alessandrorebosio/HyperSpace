@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// What the event tap decides about keys and mouse buttons, apart from the events themselves:
+/// What the event tap decides about keys, mouse buttons, clicks and the modifier-drag, apart from the events themselves:
 /// which presses run an action, which key-ups and button-ups are swallowed with them, the
 /// modifiers of the combinations held, the overview key, and suspension while Settings records.
 /// Pure and owned by the tap thread (`EventTap`), so every decision can be tested.
@@ -21,6 +21,13 @@ struct TapState {
         case postKey(keyCode: UInt16, modifiers: Modifiers, down: Bool, isRepeat: Bool)
     }
 
+    /// What to do with a left or right click.
+    enum ClickDecision: Equatable {
+        case pass, swallow
+        /// Drop it: it starts the modifier-drag, or ends it.
+        case beginDrag, endDrag
+    }
+
     /// In `pressedActions`: the key is not held by a binding.
     private static let notPressed: Int16 = -1
 
@@ -33,6 +40,11 @@ struct TapState {
     /// modifiers are by then, and are swallowed with it.
     private var pressedActions = [Int16](repeating: TapState.notPressed, count: TapConfig.keyCodeCount)
     private var swallowedButtons = [Bool](repeating: false, count: TapConfig.buttonCount)
+    /// The modifier-drag in progress: its mode says its button (left moves, right resizes).
+    private(set) var drag: DragMode?
+    /// The left (0) and right (1) button downs dropped (a tap in a trackpad corner, the other
+    /// button during a drag): their ups are dropped too, whenever they come.
+    private var droppedClicks = (false, false)
     /// The key code holding the workspace overview open, or -1.
     private var overviewKey = -1
     /// Set while the settings window captures a mouse button: buttons reach the app unmapped.
@@ -164,7 +176,11 @@ struct TapState {
         guard (0..<TapConfig.buttonCount).contains(button), !buttonsSuspended else { return .pass }
         if down {
             let index = config.buttonTable[TapConfig.slot(button, modifiers)]
-            guard index >= 0 else { return .pass }
+            guard index >= 0 else {
+                // A new press of a button whose up was missed: it is the app's now, its up too.
+                swallowedButtons[button] = false
+                return .pass
+            }
             swallowedButtons[button] = true
             let action = config.actions[Int(index)]
             // A disabled button: dropped, with nothing to hand to the main thread.
@@ -173,5 +189,47 @@ struct TapState {
         guard swallowedButtons[button] else { return .pass }
         swallowedButtons[button] = false
         return .swallow
+    }
+
+    /// Whether `button` is held with its press swallowed: the app must not see its drags.
+    func swallowsDrag(of button: Int) -> Bool {
+        swallowedButtons.indices.contains(button) && swallowedButtons[button]
+    }
+
+    /// The left (`.move`) or right (`.resize`) button down or up. `cornerTap`: clicks now come
+    /// from a tap in a trackpad corner.
+    mutating func click(_ button: DragMode, modifiers: Modifiers, down: Bool, cornerTap: Bool) -> ClickDecision {
+        if down {
+            if let drag {
+                // During a drag the window keeps its gesture: another press neither restarts nor
+                // ends it, and the app sees neither it nor its release, even after the drag.
+                if drag != button { setDropped(button, true) }
+                return .swallow
+            }
+            // A press that gets through owes nothing to one whose up was missed.
+            setDropped(button, cornerTap)
+            if cornerTap { return .swallow }
+            guard let required = config.dragModifier, modifiers == required else { return .pass }
+            drag = button
+            return .beginDrag
+        }
+        if button == .move ? droppedClicks.0 : droppedClicks.1 {
+            setDropped(button, false)
+            return .swallow
+        }
+        guard drag == button else { return .pass }
+        drag = nil
+        return .endDrag
+    }
+
+    private mutating func setDropped(_ button: DragMode, _ dropped: Bool) {
+        if button == .move { droppedClicks.0 = dropped } else { droppedClicks.1 = dropped }
+    }
+
+    /// Forgets the clicks dropped and the drag. True when a drag was in progress and must end.
+    mutating func clearClicks() -> Bool {
+        droppedClicks = (false, false)
+        defer { drag = nil }
+        return drag != nil
     }
 }

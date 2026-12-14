@@ -96,7 +96,7 @@ enum AppLauncher {
 
     private static func info(_ bundleID: String) -> (name: String, icon: NSImage?) {
         if let info = appInfo[bundleID] { return info }
-        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        let url = installedURL(forBundleID: bundleID)
         let info = (name: url.map { displayName(at: $0) } ?? bundleID,
                     icon: url.map { NSWorkspace.shared.icon(forFile: $0.path) })
         appInfo[bundleID] = info

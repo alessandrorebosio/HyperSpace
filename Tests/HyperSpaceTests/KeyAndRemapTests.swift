@@ -94,7 +94,6 @@ import Testing
         #expect(configErrorMessage { try KeyCombo.parse("bogus+a") } == "unknown modifier 'bogus' in 'bogus+a'")
         #expect(configErrorMessage { try KeyCombo.parse("hyper+nokey") } == "unknown key in 'hyper+nokey'")
         #expect((try? Modifiers.parse(" ctrl + ⌥ ")) == [.ctrl, .alt])
-        #expect((try? RemapTarget.parse("left_shift+right_command")) == .combination([.shift, .cmd], keyCode: nil, keyName: nil))
     }
 
     @Test func fromEventFlags() {
@@ -158,6 +157,20 @@ import Testing
         #expect(try RemapTarget.parse("left_shift+left_control") == .combination([.shift, .ctrl], keyCode: nil, keyName: nil))
         let remapped = try config(#"{ "keyboard": { "remap": [ { "from": "right_command", "to": "cmd+space" } ] } }"#)
         #expect(remapped.remaps.count == 1)
+        // Alone, caps lock and fn are a 1:1 remap in HID.
+        #expect(try RemapTarget.parse("caps_lock") == .key(KeyCodes.lookup("caps_lock")!.hidUsage))
+    }
+
+    /// Caps lock and fn are no modifier of a combination either: the tap would post them as a
+    /// key press, which macOS never sends for them.
+    @Test func flagKeysAreNoCombinationKey() {
+        for (target, key) in [("cmd+caps_lock", "caps_lock"), ("hyper+fn", "fn"), ("shift+globe", "globe")] {
+            #expect(configErrorMessage { try RemapTarget.parse(target) }
+                    == "'\(key)' is a modifier key: it cannot be the key of a combination ('\(target)')")
+        }
+        #expect(configErrorMessage {
+            try config(#"{ "keyboard": { "remap": [ { "from": "f5", "to": "ctrl+caps_lock" } ] } }"#)
+        } == "'caps_lock' is a modifier key: it cannot be the key of a combination ('ctrl+caps_lock')")
     }
 
     /// An empty name in a list is refused by the three parsers alike.
@@ -167,6 +180,7 @@ import Testing
         #expect(configErrorMessage { try KeyCombo.parse("ctrl++a") } == "a modifier is missing in 'ctrl++a'")
         #expect(configErrorMessage { try RemapTarget.parse("ctrl++alt") } == "a key is missing in remap target 'ctrl++alt'")
         #expect(configErrorMessage { try RemapTarget.parse("ctrl+") } == "a key is missing in remap target 'ctrl+'")
+        #expect(configErrorMessage { try RemapTarget.parse("") } == "empty remap target")
         #expect(configErrorMessage { try RemapTarget.parse(" ") } == "empty remap target")
         #expect((try? Modifiers.parse("")) == [])
         #expect((try? Modifiers.parse("  ")) == [])
@@ -198,7 +212,6 @@ import Testing
     }
 
     @Test func invalidCombinations() {
-        #expect(configErrorMessage { try RemapTarget.parse("") } == "empty remap target")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+a+b") } == "'cmd+a+b': a combination can contain only one non-modifier key")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+mute") } == "'mute' cannot be part of a combination")
         #expect(configErrorMessage { try RemapTarget.parse("cmd+bogus") } == "unknown key 'bogus' in 'cmd+bogus'")
@@ -356,12 +369,3 @@ import Testing
     }
 }
 
-@Suite struct KeyboardLockTests {
-    @Test func remaining() {
-        let now = Date()
-        #expect(KeyboardLock.remaining(until: now + 161, now: now) == "2:41")
-        #expect(KeyboardLock.remaining(until: now + 0.2, now: now) == "0:01")
-        #expect(KeyboardLock.remaining(until: now - 5, now: now) == "0:00")
-        #expect(KeyboardLock.label(minutes: 0) == "Never")
-    }
-}

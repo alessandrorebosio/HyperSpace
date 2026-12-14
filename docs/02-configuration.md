@@ -23,7 +23,7 @@
 - Semantic errors (unknown action, key or layout, rule for a missing workspace, two workspaces with the same name, too many combinations…) → a `ConfigError` message.
 - On error the menu bar icon becomes ⚠︎ (and is shown even when tiling is off), the top of the menu shows `Config error: …` (click: opens the file) and **the last valid
   config stays active**. The error clears on the next successful load.
-- **Unknown JSON keys are silently ignored** (plain `Decodable`): a typo such as `"gaps"` instead of `"gap"` produces no error and the default applies.
+- **An unknown key is an error**, wherever it is, so that a typo does not leave the default in place without a word: `unknown key 'keybaord'` at the top, `tiling: unknown key 'gaps'`, `keyboard.bindings[2]: unknown key 'acton'`. The keys known are those of [Full structure](#full-structure) (`ConfigKeys`, which also gives the order Settings writes them in); a trackpad corner other than the four is reported by its own message (below). A key set to `null` is known, and a value of the wrong kind gets the decoder's message (`keyboard: expected an object`). Settings keeps an unknown key it finds in a section (see *Edits from the UI*), so the error stays until the key is fixed or removed.
 - A repeated binding (same key and modifiers) is not an error: **the last one wins**. Compile order: `keyboard.bindings` in order first, then workspace shortcuts (`switch`, `move`),
   which therefore win over an identical binding.
 
@@ -39,6 +39,7 @@
   "mouse": {
     "reverseScroll": false,
     "dragModifier": "ctrl+alt",
+    "dpi": [ 800, 1600, 3200 ],
     "buttons": [ { "button": 3, "modifiers": "", "action": "navigate back" } ]
   },
   "trackpad": {
@@ -85,6 +86,7 @@ Every section and key is optional.
 |---|---|---|---|
 | `reverseScroll` | bool | `false` | Reverses only notched wheels (not trackpad/Magic Mouse). |
 | `dragModifier` | string | absent (off) | Modifiers only, e.g. `ctrl+alt`. Empty string = off. |
+| `dpi` | int list | absent (off) | Up to 5 DPI presets (50–32000) for Logitech mice, cycled by the `dpi` action. See [Mouse](04-mouse.md#dpi-presets-dpi). |
 | `buttons[].button` | int | required | **2 to 31** (0 and 1 are left/right click: error). 2 = middle, 3 = back, 4 = forward. |
 | `buttons[].modifiers` | string | `""` | Modifiers only; the mapping applies only with exactly those. |
 | `buttons[].action` | string | required | See [Actions](05-actions.md). |
@@ -205,6 +207,7 @@ Three workspaces, assigned apps, a scratchpad and a few remaps:
 
 ## What is not in the config
 
+- **DPI preset in use**: a Mac preference (`UserDefaults`, key `mouseDPIPreset`): which of `mouse.dpi` is active, kept across launches.
 - **Keyboard lock duration**: a Mac preference (`UserDefaults`, key `keyboardLockMinutes`; choices 1/3/5/10 minutes or never; default 3).
 - **Workspace state**: `~/Library/Application Support/HyperSpace/workspaces.json` ([page 7](07-workspaces-and-displays.md#saved-state-and-restore)).
 - **Per-display layout and master ratio**: changed by actions (`layout …`, `ratio …`); they are **not written** to the file but are kept per display UUID in `workspaces.json`, so they survive a restart and unplugging the monitor.

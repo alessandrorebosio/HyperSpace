@@ -13,10 +13,7 @@ final class WorkspaceOverview {
     }
 
     private let host: Host
-    private var panel: NSPanel?
-    private var hosting: NSHostingView<OverviewView>?
-    /// Whether the panel should be on screen: a fade out finishing after a new show leaves it.
-    private var wanted = false
+    private let panel = HUDPanel<OverviewView>()
     /// A click anywhere closes the panel too, in case the key up never reaches the tap: in
     /// another app (the global monitor) or in one of HyperSpace's own windows (the local one,
     /// which a global monitor does not see).
@@ -26,30 +23,11 @@ final class WorkspaceOverview {
         self.host = host
     }
 
-    private var isVisible: Bool { panel?.isVisible == true }
-
     /// Shown until hidden: by the key up of the held key, a click, or (from a mouse button) a toggle.
     func show() {
-        guard let area = Self.screenArea(), let view = makeView(maxWidth: area.width - 80) else { return }
-        let panel = self.panel ?? makePanel()
-        if let hosting {
-            hosting.rootView = view
-        } else {
-            let hosting = NSHostingView(rootView: view)
-            panel.contentView = hosting
-            self.hosting = hosting
-        }
-        place(panel, in: area)
-        if !panel.isVisible {
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-        }
-        // Also brings back a panel still fading out.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            panel.animator().alphaValue = 1
-        }
-        wanted = true
+        guard let area = HUDPanel<OverviewView>.screenArea(), let view = makeView(maxWidth: area.width - 80) else { return }
+        place(panel.update(view), in: area)
+        panel.show(fadeIn: 0.12)
         if clickMonitors.isEmpty {
             let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
             // Not our own clicks (the one on an empty display's desktop, the `click` action):
@@ -69,30 +47,20 @@ final class WorkspaceOverview {
     }
 
     func hide() {
-        wanted = false
         for monitor in clickMonitors { NSEvent.removeMonitor(monitor) }
         clickMonitors = []
-        guard let panel, panel.isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.1
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            // Shown again meanwhile: stays.
-            guard let self, !self.wanted else { return }
-            panel.orderOut(nil)
-        })
+        panel.hide(fadeOut: 0.1)
     }
 
     func toggle() {
-        if wanted { hide() } else { show() }
+        if panel.wanted { hide() } else { show() }
     }
 
     /// The workspaces changed (a switch while the overview is open): drawn again.
     func refresh() {
-        guard isVisible, let panel, let area = Self.screenArea(),
+        guard panel.isVisible, let area = HUDPanel<OverviewView>.screenArea(),
               let view = makeView(maxWidth: area.width - 80) else { return }
-        hosting?.rootView = view
-        place(panel, in: area)
+        place(panel.update(view), in: area)
     }
 
     /// The view with everything it shows, sized for `maxWidth`: the root view is set once per
@@ -108,35 +76,11 @@ final class WorkspaceOverview {
         )
     }
 
-    private func makePanel() -> NSPanel {
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: true)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .popUpMenu
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        self.panel = panel
-        return panel
-    }
-
-    /// The visible area of the display under the pointer (AppKit coordinates).
-    private static func screenArea() -> NSRect? {
-        let mouse = NSEvent.mouseLocation
-        return (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main)?.visibleFrame
-    }
-
-    /// Centered in `area`, never larger than it.
-    private func place(_ panel: NSPanel, in area: NSRect) {
-        guard let hosting else { return }
-        let size = hosting.fittingSize
+    /// Its `size`, centered in `area`, never larger than it.
+    private func place(_ size: NSSize, in area: NSRect) {
         let width = min(size.width, area.width - 40)
         let height = min(size.height, area.height - 40)
-        panel.setFrame(NSRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height),
-                       display: true)
+        panel.setFrame(NSRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height))
     }
 }
 

@@ -5,10 +5,7 @@ let package = Package(
     name: "HyperSpace",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(
-            name: "HyperSpace",
-            path: "Sources/HyperSpace"
-        ),
+        .executableTarget(name: "HyperSpace"),
         .testTarget(
             name: "HyperSpaceTests",
             dependencies: ["HyperSpace"]

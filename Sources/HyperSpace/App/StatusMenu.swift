@@ -20,8 +20,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// Shows a lock in the menu bar; the menu item turns into Unlock Keyboard.
     var keyboardLocked = false {
-        didSet { if keyboardLocked != oldValue { updateIcon() } }
+        didSet { if keyboardLocked != oldValue { updateIcon(); updateLockItem() } }
     }
+
+    /// The Lock/Unlock item of the menu last built, and whether it says Unlock.
+    private weak var lockItem: ClosureMenuItem?
+    private var lockItemShowsLocked = false
+    /// Ticks while the menu is open, for the lock's countdown.
+    private var lockTimer: Timer?
 
     /// Something that keeps HyperSpace from working fully, shown at the top of the menu.
     enum Problem: Equatable {
@@ -35,12 +41,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             switch self {
             // A rebuilt, ad-hoc signed app may lose the grant: say it is this build's.
             case .permission: return "\(Permissions.missingTitle): not granted to this build"
-            case .tap: return "\(Self.tapTitle): remove HyperSpace from Accessibility and allow it again"
+            case .tap: return "\(Self.tapTitle): \(Self.tapFix)"
             case .config(let message): return "Config error: \(message)"
             }
         }
 
         static let tapTitle = "Event tap unavailable"
+        static let tapFix = "remove HyperSpace from Accessibility and allow it again"
 
         /// The line in the menu: short, so a long parse error does not make the menu very wide
         /// (the whole message stays in the tooltip and in Settings).
@@ -64,12 +71,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// The event tap could not be created although Accessibility looks granted.
     var tapUnavailable = false {
-        didSet { if tapUnavailable != oldValue { updateIcon() } }
+        didSet { if tapUnavailable != oldValue { updateIcon(); updateLockItem() } }
     }
 
     /// The Accessibility permission is missing: the event tap and window control are off.
     var permissionMissing = false {
-        didSet { if permissionMissing != oldValue { updateIcon() } }
+        didSet { if permissionMissing != oldValue { updateIcon(); updateLockItem() } }
     }
 
     /// Why the config file did not load (or could not be written); the last valid config stays active.
@@ -86,7 +93,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         // An empty name would read "Workspace ": the app's name instead, as without the bar.
         var parts = [workspace.flatMap { $0.isEmpty ? nil : "Workspace \($0)" } ?? "HyperSpace"]
         if locked { parts.append("keyboard locked") }
-        if problem { parts.append("needs attention") }
+        if problem { parts.append(Wording.needsAttention.lowercased()) }
         return parts.joined(separator: ", ")
     }
 
@@ -118,10 +125,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard let button = item.button else { return }
         let problem = !problems.isEmpty
         button.appearsDisabled = !tilingEnabled && !problem && !keyboardLocked
-        button.toolTip = tilingEnabled ? "HyperSpace" : "HyperSpace — tiling is off"
+        button.toolTip = tilingEnabled ? "HyperSpace" : "HyperSpace — \(Wording.tilingIsOff)"
         button.attributedTitle = NSAttributedString()
         guard let workspaces else {
-            let symbol = keyboardLocked ? "lock" : problem ? "exclamationmark.triangle" : "square.grid.2x2"
+            let symbol = keyboardLocked ? "lock" : problem ? Wording.warningSymbol : "square.grid.2x2"
             let description = Self.accessibilityDescription(workspace: nil, locked: keyboardLocked, problem: problem)
             let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
             image?.isTemplate = true
@@ -187,7 +194,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private static let lockImage = barSymbol("lock", description: "Keyboard locked")
-    private static let warningImage = barSymbol("exclamationmark.triangle", description: "Problem")
+    private static let warningImage = barSymbol(Wording.warningSymbol, description: "Problem")
 
     /// A symbol for the bar, the size of the names next to it.
     private static func barSymbol(_ name: String, description: String) -> NSImage? {
@@ -222,34 +229,65 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         addBatteries(to: menu)
 
         // Lock and Unlock share one place, so the mouse finds Unlock where it clicked Lock.
-        let locked = keyboardLocked
-        let left = locked ? host.keyboardUnlocksAt().map { " (\(KeyboardLock.remaining(until: $0)))" } ?? "" : ""
-        let lock = Self.item(locked ? Wording.unlockKeyboard + left : Wording.lockKeyboard, symbol: locked ? "lock.open" : "lock") { [weak self] in
-            // As it is when clicked: the lock may have lifted by itself while the menu was open.
-            guard let self else { return }
-            host.setKeyboardLocked(!keyboardLocked)
+        // No title yet: `updateLockItem` sets it.
+        let lock = ClosureMenuItem("") { [weak self] in
+            // What the item says: Unlock clicked just as the lock lifted by itself must not
+            // lock again.
+            guard let self, keyboardLocked == lockItemShowsLocked else { return }
+            host.setKeyboardLocked(!lockItemShowsLocked)
         }
-        // As in Settings: without the event tap a lock would only claim to be on.
-        if !locked && (permissionMissing || tapUnavailable) {
-            lock.isEnabled = false
-            lock.toolTip = permissionMissing ? "Needs the Accessibility permission" : "Needs the event tap (see the problem above)"
-        }
+        lockItem = lock
+        updateLockItem()
         menu.addItem(lock)
         menu.addItem(.separator())
 
         let settings = Self.item(Wording.settings, symbol: "gearshape") { [host] in host.openSettings() }
         settings.keyEquivalent = ","
         menu.addItem(settings)
-        let debug = Self.item("Copy Debug Info", symbol: "doc.on.doc") { [host] in
+        let debug = Self.item(Wording.copyDebugInfo, symbol: "doc.on.doc") { [host] in
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(host.debugInfo(), forType: .string)
         }
         debug.toolTip = "Displays, workspaces and windows, to paste when something goes wrong"
         menu.addItem(debug)
         menu.addItem(.separator())
+        let restart = Self.item(Wording.restart, symbol: "arrow.clockwise") { Relaunch.now() }
+        restart.toolTip = "Quits and opens HyperSpace again: mice, keyboards and windows are found anew"
+        menu.addItem(restart)
         let quit = NSMenuItem(title: Wording.quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.attributedTitle = Self.title(quit.title, symbol: "power")
         menu.addItem(quit)
+    }
+
+    /// The lock item follows the lock while the menu is open: its countdown runs, and it turns
+    /// into Lock Keyboard when the lock lifts by itself.
+    private func updateLockItem() {
+        guard let item = lockItem else { return }
+        let locked = keyboardLocked
+        let left = locked ? host.keyboardUnlocksAt().map { " (\(KeyboardLock.remaining(until: $0)))" } ?? "" : ""
+        let title = locked ? Wording.unlockKeyboard + left : Wording.lockKeyboard
+        if item.title != title || lockItemShowsLocked != locked {
+            item.title = title
+            item.attributedTitle = Self.title(title, symbol: locked ? "lock.open" : "lock")
+            lockItemShowsLocked = locked
+        }
+        // As in Settings: without the event tap a lock would only claim to be on.
+        let unavailable = !locked && (permissionMissing || tapUnavailable)
+        item.isEnabled = !unavailable
+        item.toolTip = !unavailable ? nil
+            : permissionMissing ? "Needs the Accessibility permission" : "Needs the event tap (see the problem above)"
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        // In the common modes: an open menu runs the run loop in its tracking mode.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateLockItem() }
+        RunLoop.main.add(timer, forMode: .common)
+        lockTimer = timer
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        lockTimer?.invalidate()
+        lockTimer = nil
     }
 
     /// An item with a symbol before its title.
@@ -374,7 +412,7 @@ extension StatusMenu {
             fix = "Click to open System Settings and allow HyperSpace"
             item = ClosureMenuItem(problem.menuTitle) { Permissions.openSettings() }
         case .tap:
-            fix = "Click to open System Settings: remove HyperSpace from Accessibility and allow it again"
+            fix = "Click to open System Settings: \(Problem.tapFix)"
             item = ClosureMenuItem(problem.menuTitle) { Permissions.openSettings() }
         case .config(let message):
             fix = "Click to edit the file. The last valid config stays active."
@@ -416,7 +454,7 @@ extension StatusMenu {
     /// Where the battery levels end, from the left edge of the menu: they line up on the right.
     private static let batteryColumn: CGFloat = 230
 
-    private static func batterySymbol(_ percent: Int) -> String {
+    static func batterySymbol(_ percent: Int) -> String {
         switch percent {
         case ..<13: return "battery.0percent"
         case ..<38: return "battery.25percent"

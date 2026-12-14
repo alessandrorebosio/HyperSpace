@@ -2,20 +2,16 @@ import SwiftUI
 
 /// The Tiling page: on/off in the hero, the layout, spacing, focus and accordion.
 struct TilingView: View {
+    /// What the window pages share: the save status.
+    let store: TilingModel
     @ObservedObject var model: TilingOptionsModel
-    /// What keeps the window pages from saving, if anything.
-    let status: SaveStatus
 
     var body: some View {
-        Form {
-            PageHero(page: .tiling) {
-                SettingSwitch(title: "Tiling", isOn: model.enabled, set: model.setEnabled)
-                    .help(model.enabled ? Wording.tilingOn : Wording.tilingOff)
-                    .accessibilityLabel("Tiling")
-            }
-            PermissionNotice()
-            SaveErrorNotice(status: status)
-
+        SettingsPage(page: .tiling, status: store.saveStatus) {
+            SettingSwitch(title: "Tiling", isOn: model.enabled, set: model.setEnabled)
+                .help(model.enabled ? Wording.tilingOn : Wording.tilingOff)
+                .accessibilityLabel("Tiling")
+        } content: {
             Section {
                 LayoutChooser(selection: model.layout, gap: model.gap, padding: model.padding,
                               peek: model.accordionPadding) { model.setLayout($0) }
@@ -63,7 +59,6 @@ struct TilingView: View {
             }
             .disabled(!model.enabled)
         }
-        .formStyle(.grouped)
     }
 }
 

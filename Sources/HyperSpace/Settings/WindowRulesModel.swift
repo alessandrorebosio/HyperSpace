@@ -12,6 +12,8 @@ final class WindowRulesModel: ObservableObject, TilingPage {
     /// The title rule being written: its own object, so typing its title redraws that row only.
     let floatingDraft = FloatingRuleDraft()
     @Published private(set) var scratchpadApps: [ScratchpadApp] = []
+    /// A scratchpad app about to be removed, while the page asks to confirm.
+    @Published private(set) var removal: TilingModel.Removal<String>?
 
     /// The writer the four window pages share.
     weak var store: TilingModel?
@@ -56,7 +58,29 @@ final class WindowRulesModel: ObservableObject, TilingPage {
         store?.startCapture(.shortcut(ScratchpadApp(bundleID: bundleID).toggleAction))
     }
 
-    func removeScratchpadApp(_ bundleID: String) {
+    /// The remove button of a scratchpad app: one with shortcuts is removed once confirmed
+    /// (they go with it), as a workspace is; one still waiting for its first shortcut at once.
+    func askToRemoveScratchpadApp(_ bundleID: String) {
+        guard let pad = scratchpadApps.first(where: { $0.bundleID == bundleID }) else { return }
+        let losses = TilingModel.removalLosses(of: pad)
+        if losses.isEmpty {
+            removeScratchpadApp(bundleID)
+        } else {
+            removal = TilingModel.Removal(id: bundleID, name: AppLauncher.name(bundleID), losses: losses)
+        }
+    }
+
+    func confirmRemoval() {
+        guard let removal else { return }
+        self.removal = nil
+        removeScratchpadApp(removal.id)
+    }
+
+    func cancelRemoval() {
+        assignIfChanged(nil, to: &removal)
+    }
+
+    private func removeScratchpadApp(_ bundleID: String) {
         store?.stopCapture()
         edit { scratchpadApps.removeAll { $0.bundleID == bundleID } }
     }

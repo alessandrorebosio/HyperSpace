@@ -60,5 +60,5 @@ If the display or the configured fraction changes, the target differs and the re
 
 - Windows created while their app is the scratchpad target are shown even when their workspace is not displayed.
 - **New windows opened from a scratchpad window** (⌘N, or ⌘T in a terminal that opens tabs as windows) join the scratchpad instead of the tiling: when the app is frontmost and the window of that app focused last is a shown scratchpad window. They are shown at the scratchpad frame and toggle together with it.
-- **Dialogs of a scratchpad window** (sheets, alerts, settings panels attached to it) are never tied to a workspace: they are hidden and shown with their window, and focusing one does not switch workspace.
+- **Dialogs of a scratchpad window** (sheets, alerts, settings panels attached to it) are never tied to a workspace: they are hidden and shown with their window, on the display it is shown on (remembered when shown: the window may still be on its way from its parking corner), and focusing one does not switch workspace.
 - `workspace`/focus candidates never include scratchpad windows; a scratchpad window does not belong to any visible workspace even though it keeps a workspace index. `move-to-workspace` does nothing on it (or on its dialogs): `move-to-scratchpad` takes it into the tiling first.

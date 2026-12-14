@@ -28,6 +28,8 @@ struct RawConfig: Decodable {
         var reverseScroll: Bool?
         var dragModifier: String?
         var buttons: [Button]?
+        /// DPI presets for Logitech mice (see `MouseDPI`), cycled by the `dpi` action.
+        var dpi: [Int]?
     }
     /// Sliders along the edges of the trackpad, and actions on its corners.
     struct Trackpad: Decodable {
@@ -193,7 +195,7 @@ struct TapConfig: Equatable {
             add(.scrollWheel)
         }
         if buttonTable.contains(where: { $0 >= 0 }) {
-            add(.otherMouseDown); add(.otherMouseUp)
+            add(.otherMouseDown); add(.otherMouseDragged); add(.otherMouseUp)
         }
         if reverseScroll {
             add(.scrollWheel)
@@ -355,11 +357,26 @@ struct Config {
     var tap = TapConfig()
     var tiling = TilingConfig()
     var trackpad = TrackpadConfig()
+    /// `mouse.dpi`: none leaves the mice alone.
+    var dpiPresets: [Int] = []
+
+    static let maxDPIPresets = 5
+    static let dpiRange = 50...32000
 
     static func load(from url: URL) throws -> Config {
-        let data = try Data(contentsOf: url)
+        try parse(Data(contentsOf: url))
+    }
+
+    /// The config a file's bytes hold. A key the file does not know is an error too: a typo
+    /// (`"gaps"`) would otherwise leave the default in place without a word.
+    static func parse(_ data: Data) throws -> Config {
         // A blank file is an empty config, as it is for the settings (`ConfigWriter.parseFile`).
         if ConfigWriter.isBlank(data) { return try Config(RawConfig()) }
+        // The keys first: a misspelt required key ("acton") is better named than missing.
+        // Invalid JSON is left to the decoder, which says where.
+        if let json = try? JSONSerialization.jsonObject(with: data), let error = ConfigKeys.file.unknownKey(in: json) {
+            throw error
+        }
         let raw: RawConfig
         do {
             raw = try JSONDecoder().decode(RawConfig.self, from: data)
@@ -503,7 +520,8 @@ struct Config {
         tap.reverseScroll = mouse.reverseScroll ?? TapConfig.defaultReverseScroll
         if let drag = mouse.dragModifier, !drag.isEmpty {
             let modifiers = try Modifiers.parse(drag)
-            // No modifier at all ("+") would make every plain click a window drag.
+            // Only spaces parse to no modifier at all ("+" is refused by the parser): that would
+            // make every plain click a window drag.
             guard !modifiers.isEmpty else { throw ConfigError("dragModifier names no modifier (got '\(drag)')") }
             tap.dragModifier = modifiers
         }
@@ -514,6 +532,18 @@ struct Config {
             }
             tap.bindButton(button.button, try Modifiers.parse(button.modifiers ?? ""), try Action.parse(button.action))
         }
+        dpiPresets = try Self.dpiPresets(mouse.dpi ?? [])
+    }
+
+    /// The DPI presets as written, checked: at most `maxDPIPresets`, each in `dpiRange`.
+    static func dpiPresets(_ values: [Int]) throws -> [Int] {
+        guard values.count <= maxDPIPresets else {
+            throw ConfigError("mouse.dpi has at most \(maxDPIPresets) presets (got \(values.count))")
+        }
+        if let wrong = values.first(where: { !dpiRange.contains($0) }) {
+            throw ConfigError("mouse.dpi presets must be between \(dpiRange.lowerBound) and \(dpiRange.upperBound) (got \(wrong))")
+        }
+        return values
     }
 
     /// Fills `tiling` and returns the workspace shortcuts to bind.

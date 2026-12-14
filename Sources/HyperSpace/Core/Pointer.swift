@@ -23,6 +23,8 @@ enum Pointer {
         let number: Int64 = back ? 3 : 4
         click(down: .otherMouseDown, up: .otherMouseUp, button: .center) {
             $0.setIntegerValueField(.mouseEventButtonNumber, value: number)
+            // Plain, whatever is held (the modifiers of the mapping itself, say).
+            $0.flags = []
         }
     }
 

@@ -4,10 +4,6 @@ import Testing
 
 /// The menu bar's problems: the permission and the config error are tracked apart.
 @Suite struct StatusProblemTests {
-    @Test func bothProblemsShowTogether() {
-        #expect(StatusMenu.problems(permissionMissing: true, configError: "bad") == [.permission, .config("bad")])
-    }
-
     /// Fixing the config leaves the missing permission reported, and granting it leaves the config error.
     @Test func fixingOneKeepsTheOther() {
         #expect(StatusMenu.problems(permissionMissing: true, configError: nil) == [.permission])
@@ -49,5 +45,21 @@ import Testing
         #expect(problem.menuTitle.count == "Config error: ".count + 48)
         #expect(problem.menuTitle.hasSuffix("…"))
         #expect(StatusMenu.Problem.config("short").menuTitle == "Config error: short")
+    }
+}
+
+/// A low battery's symbol in the menu: the nearest of the system's five levels.
+@Suite struct BatterySymbolTests {
+    @Test func levelsRoundToTheNearestQuarter() {
+        #expect(StatusMenu.batterySymbol(0) == "battery.0percent")
+        #expect(StatusMenu.batterySymbol(12) == "battery.0percent")
+        #expect(StatusMenu.batterySymbol(13) == "battery.25percent")
+        #expect(StatusMenu.batterySymbol(37) == "battery.25percent")
+        #expect(StatusMenu.batterySymbol(38) == "battery.50percent")
+        #expect(StatusMenu.batterySymbol(62) == "battery.50percent")
+        #expect(StatusMenu.batterySymbol(63) == "battery.75percent")
+        #expect(StatusMenu.batterySymbol(87) == "battery.75percent")
+        #expect(StatusMenu.batterySymbol(88) == "battery.100percent")
+        #expect(StatusMenu.batterySymbol(100) == "battery.100percent")
     }
 }

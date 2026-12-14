@@ -9,11 +9,25 @@ enum Wording {
     static let otherApp = "Other App…"
     /// A key cap that is recording.
     static let pressKeys = "Press keys…"
+    /// A key cap recording a single key (the key a remap takes).
+    static let pressKey = "Press a key…"
     static let anyApp = "Any app"
+    /// No action: a trackpad edge or corner that does nothing.
+    static let nothing = "Nothing"
+    /// The app's state when the config has an error: the sidebar, General, the menu bar.
+    static let needsAttention = "Needs attention"
+    static let copyDebugInfo = "Copy Debug Info"
+    /// The menu bar icon's tooltip while tiling is off ("HyperSpace — tiling is off").
+    static let tilingIsOff = "tiling is off"
+    /// The `dpi next` / `dpi previous` actions: ready-made actions of the buttons and corners,
+    /// named by the Mouse page's footer too.
+    static let nextDPIPreset = "Next DPI Preset"
+    static let previousDPIPreset = "Previous DPI Preset"
     static let lockKeyboard = "Lock Keyboard"
     static let unlockKeyboard = "Unlock Keyboard"
     static let settings = "Settings…"
     static let quit = "Quit HyperSpace"
+    static let restart = "Restart HyperSpace"
 
     /// What tiling does, on and off: the menu bar's Tiling item and the Tiling page.
     static let tilingOn = "Windows are arranged on each display"
@@ -27,8 +41,9 @@ enum Wording {
 enum Metrics {
     /// Between a row's label and its control, and the least gap a `Spacer` keeps there.
     static let rowGap: CGFloat = 12
-    /// Between the parts of a rule row (caps, arrow, menu).
+    /// Between the parts of a rule row (caps, arrow).
     static let ruleSpacing: CGFloat = 8
+    static let keyCapHeight: CGFloat = 24
     /// The least width of a remap's key caps.
     static let keyCapWidth: CGFloat = 96
     /// The least width of a mouse button's cap, and of its action's.

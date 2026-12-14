@@ -301,10 +301,28 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
 
     @Test func floatingRuleThatExists() {
         let rule = TilingConfig.floatingRule(app: "com.apple.Notes", title: "Settings")!
-        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: "", floating: ["com.apple.Notes"], floatingWindows: []))
-        #expect(!TilingModel.floatingRuleExists(app: nil, title: "", floating: ["com.apple.Notes"], floatingWindows: []))
-        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " Settings ", floating: [], floatingWindows: [rule]))
-        #expect(!TilingModel.floatingRuleExists(app: nil, title: "Settings", floating: [], floatingWindows: [rule]))
+        #expect(TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " Settings ", in: [rule]))
+        #expect(!TilingModel.floatingRuleExists(app: nil, title: "Settings", in: [rule]))
+        // No title, no rule: nothing to find.
+        #expect(!TilingModel.floatingRuleExists(app: "com.apple.Notes", title: " ", in: [rule]))
+    }
+
+    /// A scratchpad app with shortcuts asks before it goes; one waiting for its first does not.
+    @Test func scratchpadRemovalLosses() {
+        var pad = TilingModel.ScratchpadApp(bundleID: "com.apple.Notes")
+        #expect(TilingModel.removalLosses(of: pad).isEmpty)
+        pad.toggleKeys = "hyper+n"
+        #expect(TilingModel.removalLosses(of: pad) == ["Its show / hide shortcut " + RemapTarget.label("hyper+n")])
+        pad.tileKeys = "hyper+m"
+        #expect(TilingModel.removalLosses(of: pad).count == 2)
+    }
+
+    /// The display menu's groups start where the options say.
+    @Test func displayGroups() {
+        let options = TilingModel.displayOptions(pin: "", screens: [])
+        let groups = TilingModel.displayGroups(options)
+        #expect(groups.flatMap(\.choices).map(\.value) == options.map(\.value))
+        #expect(groups.count == 1 + options.filter(\.startsGroup).count)
     }
 
     @Test func candidatesLeaveOutTakenApps() {
@@ -374,12 +392,12 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
     /// A save with nothing to write does not add an empty section to the file.
     @Test func anUntouchedMissingSectionStaysOut() {
         var root: [String: Any] = ["tiling": ["gap": 8]]
-        ConfigWriter.amend(&root, section: "mouse") { _ in }
+        ConfigWriter.edit(&root, section: "mouse") { _ in }
         #expect(root["mouse"] == nil)
-        ConfigWriter.amend(&root, section: "mouse") { $0["reverseScroll"] = true }
+        ConfigWriter.edit(&root, section: "mouse") { $0["reverseScroll"] = true }
         #expect((root["mouse"] as? [String: Any])?["reverseScroll"] as? Bool == true)
         // A section the file has stays, even emptied.
-        ConfigWriter.amend(&root, section: "tiling") { $0["gap"] = nil }
+        ConfigWriter.edit(&root, section: "tiling") { $0["gap"] = nil }
         #expect((root["tiling"] as? [String: Any])?.isEmpty == true)
     }
 
@@ -418,14 +436,54 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
         let new = Rule(from: "caps_lock", to: "", keyboard: KeyboardTarget.allText)
         let saved = Rule(from: "caps_lock", to: "hyper", keyboard: KeyboardTarget.allText)
         let empty = Rule(from: "", to: "", keyboard: KeyboardTarget.allText)
-        #expect(KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(new.id), rule: new))
+        #expect(KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(new.id), rule: new))
         // A remap that has a target is being edited: Esc is recorded, as it always was.
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(saved.id), rule: saved))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(saved.id), rule: saved))
         // As the key to remap, Esc is recorded too.
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .from(empty.id), rule: empty))
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: .shift, field: .to(new.id), rule: new))
-        #expect(!KeyboardModel.escapeCancels(key: "a", modifiers: [], field: .to(new.id), rule: new))
-        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .to(new.id), rule: nil))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .first(empty.id), rule: empty))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: .shift, field: .second(new.id), rule: new))
+        #expect(!KeyboardModel.escapeCancels(key: "a", modifiers: [], field: .second(new.id), rule: new))
+        #expect(!KeyboardModel.escapeCancels(key: "escape", modifiers: [], field: .second(new.id), rule: nil))
+    }
+
+    private func code(_ name: String) -> UInt16 { KeyCodes.lookup(name)!.keyCode! }
+
+    /// One modifier key pressed and released alone: that physical key.
+    @Test func aLoneModifierKeyIsThatKey() {
+        var chord = ModifierChord()
+        #expect(chord.press(keyCode: code("right_option"), held: .alt) == Modifiers.alt.symbols)
+        #expect(chord.release(held: []) == "right_option")
+    }
+
+    /// Several held together, then released: the modifiers held at the peak, whatever the order.
+    @Test func modifiersTogetherAreModifiersOnly() {
+        var chord = ModifierChord()
+        _ = chord.press(keyCode: code("left_control"), held: .ctrl)
+        _ = chord.press(keyCode: code("left_option"), held: [.ctrl, .alt])
+        #expect(chord.press(keyCode: code("left_shift"), held: [.ctrl, .alt, .shift]) == ([.ctrl, .alt, .shift] as Modifiers).symbols)
+        // Still some held: nothing yet.
+        #expect(chord.release(held: [.ctrl, .alt]) == nil)
+        #expect(chord.release(held: .ctrl) == nil)
+        #expect(chord.release(held: []) == ([.ctrl, .alt, .shift] as Modifiers).text(key: nil))
+        #expect(chord.peak == [.ctrl, .alt, .shift])
+    }
+
+    /// The same key pressed twice is not a lone key any more; nothing pressed, nothing recorded.
+    @Test func aSecondPressIsNotALoneKey() {
+        var chord = ModifierChord()
+        #expect(chord.release(held: []) == nil)
+        _ = chord.press(keyCode: code("left_command"), held: .cmd)
+        #expect(chord.release(held: .cmd) == nil)
+        _ = chord.press(keyCode: code("left_command"), held: .cmd)
+        #expect(chord.release(held: []) == Modifiers.cmd.text(key: nil))
+    }
+
+    /// The rules of both pages go on to their second part once the first is recorded.
+    @Test func rulesKnowTheirSecondPart() {
+        #expect(!KeyboardModel.Rule().hasSecondPart && !MouseModel.Rule().hasSecondPart)
+        #expect(KeyboardModel.Rule(from: "a", to: "b", keyboard: KeyboardTarget.allText).hasSecondPart)
+        #expect(MouseModel.Rule(button: 3, modifiers: [], action: "none").hasSecondPart)
+        #expect(RulePart.second(UUID()) != RulePart.first(UUID()))
     }
 }
 
@@ -488,16 +546,40 @@ private func workspace(_ name: String, switchKeys: String = "", display: String 
 
 /// The status Settings shows: the permission first, then a config error.
 @Suite struct SettingsHealthTests {
-    /// A login item error is not part of it.
-    @Test func settingsHealth() {
-        #expect(GeneralModel.health(accessibilityGranted: false, configProblem: true).text == Permissions.missingShort)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: true).text == "Needs attention")
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: false).text == "Running")
+    /// Each state with its words. A login item error is not part of it.
+    @Test(arguments: [
+        (false, true, GeneralModel.Health.permissionMissing, Permissions.missingShort),
+        (true, true, .configProblem, "Needs attention"),
+        (true, false, .running, "Running"),
+    ])
+    func health(granted: Bool, configProblem: Bool, expected: GeneralModel.Health, words: String) {
+        let health = GeneralModel.health(accessibilityGranted: granted, configProblem: configProblem)
+        #expect(health == expected)
+        #expect(health.text == words)
+    }
+}
+
+/// What the settings' title bar shows as the page scrolls under it (32 pt high here).
+@Suite struct PageScrollTests {
+    private func state(heroY: CGFloat) -> [Bool] {
+        let state = PageScroll.state(hero: CGRect(x: 230, y: heroY, width: 640, height: 44), barHeight: 32)
+        return [state.underBar, state.heroHidden]
     }
 
-    @Test func healthIsAValueWithItsWords() {
-        #expect(GeneralModel.health(accessibilityGranted: false, configProblem: true) == .permissionMissing)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: true) == .configProblem)
-        #expect(GeneralModel.health(accessibilityGranted: true, configProblem: false) == .running)
+    @Test func theBarFollowsTheHero() {
+        #expect(state(heroY: 68) == [false, false]) // at the top: the card starts 20 pt below the bar
+        #expect(state(heroY: 38) == [true, false])  // the card is under it, the title still in sight
+        #expect(state(heroY: -60) == [true, true])
+    }
+
+    @Test func nothingShowsUntilTheHeroTellsItsPlace() {
+        let scroll = PageScroll()
+        scroll.barHeight = 32
+        #expect(!scroll.isUnderBar && !scroll.hidesHero)
+        scroll.heroMoved(to: CGRect(x: 230, y: -60, width: 640, height: 44))
+        #expect(scroll.isUnderBar && scroll.hidesHero)
+        // Another page, at its top.
+        scroll.heroMoved(to: CGRect(x: 230, y: 68, width: 640, height: 44))
+        #expect(!scroll.isUnderBar && !scroll.hidesHero)
     }
 }

@@ -19,6 +19,18 @@ final class LocalEventMonitor {
     deinit { stop() }
 }
 
+/// A notification observer on the main queue, removed when the token is released: the model
+/// that keeps it needs no `deinit` of its own.
+final class NotificationObserver {
+    private let token: NSObjectProtocol
+
+    init(_ name: Notification.Name, object: Any? = nil, _ handler: @escaping (Notification) -> Void) {
+        token = NotificationCenter.default.addObserver(forName: name, object: object, queue: .main, using: handler)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(token) }
+}
+
 /// What a key press means while a shortcut is being recorded.
 enum ShortcutInput: Equatable {
     /// The keys pressed, as the config writes them ("cmd+shift+k").

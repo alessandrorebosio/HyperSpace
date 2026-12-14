@@ -2,54 +2,6 @@ import AppKit
 import IOKit
 import IOKit.hidsystem
 
-/// Which keyboards a remap rule applies to.
-enum KeyboardTarget: Equatable {
-    case all
-    case builtIn
-    case external
-    /// Case-insensitive substring of the keyboard's product name ("Magic Keyboard", "USB Receiver").
-    case product(String)
-
-    /// The config texts of the generic targets.
-    static let allText = "all"
-    static let builtInText = "builtin"
-    static let externalText = "external"
-
-    init(_ text: String?) {
-        guard let text else { self = .all; return }
-        switch text.lowercased() {
-        case "", Self.allText: self = .all
-        case Self.builtInText, "built-in", "internal": self = .builtIn
-        case Self.externalText: self = .external
-        default: self = .product(text)
-        }
-    }
-
-    /// When several rules remap the same key on a keyboard, the most specific one wins.
-    var specificity: Int {
-        switch self {
-        case .all: return 0
-        case .builtIn, .external: return 1
-        case .product: return 2
-        }
-    }
-
-    func matches(product: String, builtIn: Bool) -> Bool {
-        switch self {
-        case .all: return true
-        case .builtIn: return builtIn
-        case .external: return !builtIn
-        case .product(let name): return product.range(of: name, options: .caseInsensitive) != nil
-        }
-    }
-}
-
-struct RemapRule: Equatable {
-    let from: UInt64
-    let to: UInt64
-    let target: KeyboardTarget
-}
-
 /// Key remapping inside the HID event system, per keyboard.
 ///
 /// Mappings are written as the `UserKeyMapping` property of each keyboard's HID
@@ -65,14 +17,21 @@ final class KeyboardRemapper {
         let builtIn: Bool
     }
 
-    /// Called after a keyboard is connected or the Mac wakes.
+    /// Called after a keyboard is connected or unplugged, or the Mac wakes, and when `refused` changes.
     var onKeyboardsChanged: (() -> Void)?
+
+    /// The connected keyboards the system would not set the remaps of, by product name, sorted.
+    /// Tried again `retries` times after each change, in case the keyboard was not ready yet.
+    private(set) var refused: [String] = []
+    private static let retries = 3
+    private var retriesLeft = 0
 
     private let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
     private var rules: [RemapRule] = []
     /// While set, every keyboard sends its physical keys (used to capture keys in the editor).
     private var suspended = false
     private var deviceWatcher: DeviceWatcher?
+    private let retryDebouncer = Debouncer(delay: 5)
     private let resyncDebouncers = [Debouncer(delay: 0.3), Debouncer(delay: 1.5)]
 
     init() {
@@ -81,12 +40,20 @@ final class KeyboardRemapper {
 
     func apply(_ rules: [RemapRule]) {
         self.rules = rules
+        retriesLeft = Self.retries
+        sync()
+    }
+
+    /// Sets the remaps again on the keyboards that refused them.
+    func retry() {
+        retriesLeft = Self.retries
         sync()
     }
 
     /// Restores every keyboard to its default layout (on quit).
     func reset() {
         rules = []
+        retriesLeft = 0
         sync()
     }
 
@@ -125,6 +92,7 @@ final class KeyboardRemapper {
 
     /// Brings every connected keyboard in line with the rules, writing only where needed.
     private func sync() {
+        var refused = Set<String>()
         for service in keyboardServices() {
             let keyboard = Self.describe(service)
             let product = keyboard.product
@@ -133,10 +101,23 @@ final class KeyboardRemapper {
             guard !current.isEqual(desired) else { continue }
             guard IOHIDServiceClientSetProperty(service, Self.mappingKey, desired as CFArray) else {
                 log.error("keyboard '\(product, privacy: .public)': cannot set \(desired.count) mapping(s)")
+                refused.insert(product.isEmpty ? "A keyboard" : product)
                 continue
             }
             log.info("keyboard '\(product, privacy: .public)': \(desired.count) mapping(s)")
         }
+        // While a key is recorded the remaps are off on purpose: what was refused stays known.
+        guard !suspended else { return }
+        if refused.isEmpty {
+            retryDebouncer.cancel()
+        } else if retriesLeft > 0 {
+            retriesLeft -= 1
+            retryDebouncer.schedule { [weak self] in self?.sync() }
+        }
+        let names = refused.sorted()
+        guard names != self.refused else { return }
+        self.refused = names
+        onKeyboardsChanged?()
     }
 
     static func mapping(_ rules: [RemapRule], product: String, builtIn: Bool) -> NSArray {
@@ -153,10 +134,12 @@ final class KeyboardRemapper {
         } as NSArray
     }
 
-    /// The HID service client shows up shortly after the IOKit registry entry: one look soon
-    /// and one later. A keyboard is several services and every HID device matches, so a burst
-    /// of them (a hub plugged in, a wake) is one pair of looks, not one pair each.
+    /// The HID service client shows up (or goes) shortly after the IOKit registry entry: one
+    /// look soon and one later. A keyboard is several services and every HID device matches, so
+    /// a burst of them (a hub plugged in or out, a wake) is one pair of looks, not one pair each.
+    /// A keyboard unplugged only leaves the list: `sync` writes to the keyboards still there.
     private func keyboardsChanged() {
+        retriesLeft = Self.retries
         for debouncer in resyncDebouncers {
             debouncer.schedule { [weak self] in
                 self?.sync()

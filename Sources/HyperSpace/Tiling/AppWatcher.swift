@@ -1,11 +1,5 @@
 import AppKit
 
-/// Per-app AX facts worth not asking again, confined to the app's serial AX queue.
-final class AXAppState {
-    /// Whether the app has AXEnhancedUserInterface on; nil until read (and after a failed move).
-    var enhancedUI: Bool?
-}
-
 /// AX observer for one running application. Notifications are delivered on the
 /// main run loop; nothing is polled.
 final class AppWatcher {
@@ -18,6 +12,22 @@ final class AppWatcher {
     let axState = AXAppState()
     private let observer: AXObserver
     private let refcon: UnsafeMutableRawPointer
+
+    /// The app's own notifications (see `register`).
+    static let appNotifications = [kAXWindowCreatedNotification, kAXWindowMiniaturizedNotification,
+                                   kAXWindowDeminiaturizedNotification, kAXFocusedWindowChangedNotification]
+    /// Each window's: closed, moved or resized (by hand, to snap it back), and retitled (for
+    /// title floating rules).
+    static let windowNotifications = [kAXUIElementDestroyedNotification, kAXMovedNotification,
+                                      kAXResizedNotification, kAXTitleChangedNotification]
+
+    /// What asking for notifications gave: how many were added, the ones worth asking for
+    /// again (the app did not answer: hung, still launching) and the last error.
+    struct Registration {
+        var added = 0
+        var missing: [String] = []
+        var error = AXError.success
+    }
 
     /// The observer only: nothing is asked of the app yet (see `register`).
     init?(app: NSRunningApplication, refcon: UnsafeMutableRawPointer) {
@@ -33,22 +43,11 @@ final class AppWatcher {
         observer = created
     }
 
-    /// Asks the app for its notifications: one round trip each, so it runs on the app's AX
-    /// queue. False while the app is still launching (AX not ready yet): the caller retries.
-    func register() -> Bool {
-        let notifications = [kAXWindowCreatedNotification, kAXWindowMiniaturizedNotification,
-                             kAXWindowDeminiaturizedNotification, kAXFocusedWindowChangedNotification]
-        var registered = false
-        var failure = AXError.success
-        for name in notifications {
-            let result = AXObserverAddNotification(observer, element, name as CFString, refcon)
-            if result == .success { registered = true } else { failure = result }
-            // An app that does not answer (hung, still launching) would make each of the
-            // others wait for the timeout too: the caller tries again later.
-            if result == .cannotComplete, !registered { break }
-        }
-        if !registered { log.debug("watch \(self.appLabel, privacy: .public) failed: AX error \(failure.rawValue)") }
-        return registered
+    /// Asks the app for its notifications (`names`, all of them by default): one round trip
+    /// each, so it runs on the app's AX queue. Nothing added: the app is still launching (AX
+    /// not ready yet), the caller tries again; some missing: the caller asks for those again.
+    func register(_ names: [String] = appNotifications) -> Registration {
+        add(names, to: element)
     }
 
     /// Main thread, once registered: the notifications arrive on the main run loop.
@@ -56,18 +55,42 @@ final class AppWatcher {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 
-    /// Per-window notifications: closed, moved or resized (by hand, to snap it back), and
-    /// retitled (for title floating rules). On the app's AX queue: each waits for the app.
-    func watch(_ window: AXUIElement) {
-        for name in [kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification, kAXTitleChangedNotification] {
-            // Not answering: the others would each wait for the timeout too.
-            if AXObserverAddNotification(observer, window, name as CFString, refcon) == .cannotComplete { break }
+    /// Asks for a window's notifications (`names`, all of them by default). On the app's AX
+    /// queue: each waits for the app.
+    func watch(_ window: AXUIElement, _ names: [String] = windowNotifications) -> Registration {
+        add(names, to: window)
+    }
+
+    private func add(_ names: [String], to target: AXUIElement) -> Registration {
+        var registration = Registration()
+        for (index, name) in names.enumerated() {
+            let result = AXObserverAddNotification(observer, target, name as CFString, refcon)
+            switch result {
+            case .success, .notificationAlreadyRegistered:
+                registration.added += 1
+            case .cannotComplete:
+                // Not answering (hung, still launching): the others would each wait for the
+                // timeout too. Asked for again later, with this one.
+                registration.error = result
+                registration.missing += names[index...]
+                return registration
+            default:
+                // Not supported, or the element is gone: asking again changes nothing.
+                registration.error = result
+            }
         }
+        return registration
     }
 
     func invalidate() {
         CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
+}
+
+/// Per-app AX facts worth not asking again, confined to the app's serial AX queue.
+final class AXAppState {
+    /// Whether the app has AXEnhancedUserInterface on; nil until read (and after a failed move).
+    var enhancedUI: Bool?
 }
 
 private let axCallback: AXObserverCallback = { _, element, notification, refcon in

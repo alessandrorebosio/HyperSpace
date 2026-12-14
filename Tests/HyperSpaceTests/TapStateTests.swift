@@ -18,6 +18,12 @@ private final class Tap {
     func setKeyBindingsSuspended(_ on: Bool) -> Bool { state.setKeyBindingsSuspended(on) }
     func setButtonsSuspended(_ on: Bool) { state.setButtonsSuspended(on) }
     func clearButtons() { state.clearButtons() }
+    func swallowsDrag(of button: Int) -> Bool { state.swallowsDrag(of: button) }
+    var drag: DragMode? { state.drag }
+    func click(_ button: DragMode, modifiers: Modifiers, down: Bool, cornerTap: Bool) -> TapState.ClickDecision {
+        state.click(button, modifiers: modifiers, down: down, cornerTap: cornerTap)
+    }
+    func clearClicks() -> Bool { state.clearClicks() }
 }
 
 /// The event tap's decisions about keys and buttons.
@@ -172,6 +178,27 @@ private final class Tap {
                 == .postKey(keyCode: UInt16(code("h")), modifiers: [.cmd, .alt], down: true, isRepeat: false))
     }
 
+    /// Bindings are physical positions (ANSI), a carrier's key is the one typing its symbol in
+    /// the layout. On an Italian layout "-" is typed on the ANSI slash key (0x2C): f5 → hyper+minus
+    /// then posts ⌃⌥⇧⌘ on that key, and a hyper+minus binding (the ANSI minus key) does not run,
+    /// as typing hyper and "-" by hand there would not.
+    @Test func comboCarrierOnAnotherLayoutIsNotTheANSIBinding() throws {
+        let loaded = try config(#"""
+            { "keyboard": { "remap": [ { "from": "f5", "to": "hyper+minus" } ],
+                            "bindings": [ { "keys": "hyper+minus", "action": "retile" } ] } }
+            """#)
+        let minus = UInt16(code("minus")), italianMinus: UInt16 = 0x2C
+        let us = Tap(), italian = Tap()
+        _ = us.setConfig(loaded.tap)
+        _ = italian.setConfig(loaded.tap.translated { $0 == minus ? italianMinus : $0 })
+        let carrierCode = try #require(loaded.tap.carrierTable.firstIndex { $0 >= 0 })
+        #expect(us.key(code: carrierCode, modifiers: [], down: true, isRepeat: false) == .run(.retile))
+        #expect(italian.key(code: carrierCode, modifiers: [], down: true, isRepeat: false)
+                == .postKey(keyCode: italianMinus, modifiers: .hyper, down: true, isRepeat: false))
+        // The key typed by hand there is not the binding either.
+        #expect(italian.key(code: Int(italianMinus), modifiers: .hyper, down: true, isRepeat: false) == .pass)
+    }
+
     @Test func comboCarrierHeldRepeatsItsKeyAsAutorepeat() throws {
         let tap = try state(#"{ "keyboard": { "remap": [ { "from": "caps_lock", "to": "cmd+space" } ] } }"#)
         let carrierCode = try #require(tap.config.carrierTable.firstIndex { $0 >= 0 })
@@ -255,6 +282,86 @@ private final class Tap {
         tap.setButtonsSuspended(true)
         tap.setButtonsSuspended(false)
         #expect(tap.button(3, modifiers: [], down: false) == .pass)
+    }
+
+    @Test func aPressThatPassesKeepsItsReleaseAfterAMissedOne() throws {
+        let tap = try state(#"{ "mouse": { "buttons": [ { "button": 3, "action": "navigate back" } ] } }"#)
+        #expect(tap.button(3, modifiers: [], down: true) == .run(.navigate(back: true)))
+        // Its up is missed; the next press, with ⌘, is the app's.
+        #expect(tap.button(3, modifiers: .cmd, down: true) == .pass)
+        #expect(tap.button(3, modifiers: .cmd, down: false) == .pass)
+    }
+
+    @Test func onlyTheDragsOfASwallowedButtonAreHidden() throws {
+        let tap = try state(#"{ "mouse": { "buttons": [ { "button": 3, "action": "navigate back" } ] } }"#)
+        #expect(!tap.swallowsDrag(of: 3))
+        _ = tap.button(3, modifiers: [], down: true)
+        #expect(tap.swallowsDrag(of: 3) && !tap.swallowsDrag(of: 4) && !tap.swallowsDrag(of: 99))
+        _ = tap.button(3, modifiers: [], down: false)
+        #expect(!tap.swallowsDrag(of: 3))
+    }
+}
+
+/// Left and right clicks: the modifier-drag and the clicks of a trackpad corner.
+@Suite struct TapClickTests {
+    private let mods: Modifiers = [.ctrl, .alt]
+    private func state() throws -> Tap {
+        let tap = Tap()
+        _ = tap.setConfig(try config(#"{ "mouse": { "dragModifier": "ctrl+alt" } }"#).tap)
+        return tap
+    }
+
+    @Test func aDragBelongsToItsButton() throws {
+        let tap = try state()
+        #expect(tap.click(.move, modifiers: [], down: true, cornerTap: false) == .pass)
+        #expect(tap.click(.move, modifiers: mods, down: false, cornerTap: false) == .pass)
+        #expect(tap.click(.resize, modifiers: mods, down: true, cornerTap: false) == .beginDrag)
+        #expect(tap.drag == .resize)
+        #expect(tap.click(.resize, modifiers: [], down: false, cornerTap: false) == .endDrag)
+        #expect(tap.drag == nil)
+    }
+
+    /// The app sees neither the press nor the release of the other button, in either order.
+    @Test func theOtherButtonIsSwallowedWhole() throws {
+        let tap = try state()
+        for otherFirst in [true, false] {
+            #expect(tap.click(.move, modifiers: mods, down: true, cornerTap: false) == .beginDrag)
+            #expect(tap.click(.resize, modifiers: mods, down: true, cornerTap: false) == .swallow)
+            if otherFirst { #expect(tap.click(.resize, modifiers: mods, down: false, cornerTap: false) == .swallow) }
+            #expect(tap.click(.move, modifiers: mods, down: false, cornerTap: false) == .endDrag)
+            if !otherFirst { #expect(tap.click(.resize, modifiers: mods, down: false, cornerTap: false) == .swallow) }
+            // Nothing is owed after.
+            #expect(tap.click(.resize, modifiers: [], down: true, cornerTap: false) == .pass)
+            #expect(tap.click(.resize, modifiers: [], down: false, cornerTap: false) == .pass)
+        }
+    }
+
+    /// A button the app got before the drag keeps its release.
+    @Test func aButtonHeldBeforeTheDragIsTheApps() throws {
+        let tap = try state()
+        #expect(tap.click(.resize, modifiers: [], down: true, cornerTap: false) == .pass)
+        #expect(tap.click(.move, modifiers: mods, down: true, cornerTap: false) == .beginDrag)
+        #expect(tap.click(.resize, modifiers: mods, down: false, cornerTap: false) == .pass)
+        #expect(tap.drag == .move)
+    }
+
+    @Test func cornerTapsAreDroppedWhole() throws {
+        let tap = try state()
+        #expect(tap.click(.move, modifiers: [], down: true, cornerTap: true) == .swallow)
+        #expect(tap.click(.move, modifiers: [], down: false, cornerTap: false) == .swallow)
+        // An up that was missed is not owed by the next press.
+        #expect(tap.click(.move, modifiers: [], down: true, cornerTap: true) == .swallow)
+        #expect(tap.click(.move, modifiers: [], down: true, cornerTap: false) == .pass)
+        #expect(tap.click(.move, modifiers: [], down: false, cornerTap: false) == .pass)
+    }
+
+    @Test func clearingEndsTheDrag() throws {
+        let tap = try state()
+        #expect(!tap.clearClicks())
+        _ = tap.click(.move, modifiers: mods, down: true, cornerTap: false)
+        #expect(tap.clearClicks())
+        #expect(tap.drag == nil)
+        #expect(tap.click(.move, modifiers: mods, down: false, cornerTap: false) == .pass)
     }
 }
 

@@ -17,10 +17,12 @@ SDK_VERSION    = $(eval SDK_VERSION := $$(shell xcrun --show-sdk-version))$(SDK_
 # instead so the grant survives rebuilds.
 SIGN_IDENTITY ?= $(eval SIGN_IDENTITY := $$(shell security find-identity -p codesigning 2>/dev/null | grep -q '"HyperSpace Dev"' && echo "HyperSpace Dev" || echo -))$(SIGN_IDENTITY)
 SIGN_REQUIREMENT = $(if $(filter -,$(SIGN_IDENTITY)),-r='designated => identifier "$(BUNDLE_ID)"')
-# Quits a running copy, wherever it was started from. The app quits on SIGTERM as from its
-# menu (key remaps reset, parked windows brought back); wait up to 5 s for it to finish.
-# Nothing running is fine.
-QUIT_RUNNING   = pkill -x $(APP_NAME) && for i in $$(seq 50); do pgrep -qx $(APP_NAME) || break; sleep 0.1; done; true
+# Quits a running copy, wherever it was started from (build/ or /Applications). The app quits
+# on SIGTERM as from its menu (key remaps reset, parked windows brought back); wait up to 5 s for
+# it to finish. Nothing running is fine. Matched by its whole command line, a bundle's binary
+# with no argument: `pkill -x` would also stop a `--render-settings` run of the same binary.
+APP_PROCESS    := /$(APP_NAME)\.app/Contents/MacOS/$(APP_NAME)$$
+QUIT_RUNNING   = pkill -f '$(APP_PROCESS)' && for i in $$(seq 50); do pgrep -qf '$(APP_PROCESS)' || break; sleep 0.1; done; true
 
 .PHONY: build test app run install icon clean
 

@@ -56,8 +56,8 @@ extension WindowManager {
         let count = workspaceCount
         // The empty display the focus was held on is gone: nothing is held any more.
         if let held = focusState.heldDisplay, !ids.contains(held) { releaseHeldFocus() }
-        // Looked up while connected: a display gone may have no UUID to ask for any more.
-        for screen in screens { _ = screen.uuid }
+        // A display gone may have no UUID to ask for any more: `ScreenInfo.uuid(of:)` answers
+        // with the one it read when the display was listed (every `ScreenInfo` reads it).
         for (display, workspace) in displayed where !ids.contains(display) {
             departed[ScreenInfo.uuid(of: display)] = workspace
         }
@@ -89,14 +89,42 @@ extension WindowManager {
         screensRead = nil
         syncDisplays()
         // At least one workspace per display: one fewer display can mean one fewer workspace.
-        let count = workspaceCount
-        if displayed.values.contains(where: { $0 >= count }) || windows.values.contains(where: { $0.workspace >= count }) {
-            fitWorkspaces(to: count)
-            syncDisplays()
-        }
+        // But a display may be gone only for a moment (a mode change, a cable, waking up):
+        // merging its workspace into the first one cannot be undone, so it waits until the
+        // displays have settled and the display is still missing. Meanwhile its windows are
+        // parked with their workspace (shown on no display) and come back with it.
+        if needsFit { scheduleFit() }
         // macOS relocates the windows of the removed display a moment after the notification.
         scheduleRetile(after: Delay.displayChangeSettle)
         notifyWorkspace()
+    }
+
+    /// Whether a workspace shown, or a window, is in a workspace beyond `workspaceCount`.
+    private var needsFit: Bool {
+        let count = workspaceCount
+        return displayed.values.contains { $0 >= count } || windows.values.contains { $0.workspace >= count }
+    }
+
+    /// Fits the workspaces to the displays once they have settled, if they still need it;
+    /// a later display change starts the wait over.
+    private func scheduleFit() {
+        fitGeneration += 1
+        let generation = fitGeneration
+        let run = discovery.run
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Delay.displayChangeSettle.last ?? 0)) { [weak self] in
+            guard let self, running, run == discovery.run, generation == fitGeneration, needsFit else { return }
+            log.debug("fewer displays for good: workspaces fitted to \(self.workspaceCount)")
+            fitToDisplays()
+        }
+    }
+
+    private func fitToDisplays() {
+        scoped {
+            fitWorkspaces(to: workspaceCount)
+            syncDisplays()
+            notifyWorkspace()
+        }
+        scheduleRetile()
     }
 
     /// Fewer workspaces than before (a reload, or a display unplugged with fewer workspaces
@@ -119,21 +147,28 @@ extension WindowManager {
         workspaces.mapValues { $0 < count ? $0 : 0 }
     }
 
-    func state(for screen: CGDirectDisplayID?) -> ScreenState {
-        screen.flatMap { screenStates[ScreenInfo.uuid(of: $0)] } ?? ScreenState(layout: config.layout, ratio: config.masterRatio)
+    /// The layout and ratio of a display, by its UUID (they survive unplugging it); the
+    /// config's until changed there.
+    func state(for screen: ScreenInfo?) -> ScreenState {
+        screen.flatMap { screenStates[$0.uuid] } ?? ScreenState(layout: config.layout, ratio: config.masterRatio)
     }
 
-    func setState(_ state: ScreenState, for screen: CGDirectDisplayID) {
-        screenStates[ScreenInfo.uuid(of: screen)] = state
+    /// `state(for:)` of a display known by its id (one showing a workspace).
+    func state(forDisplay id: CGDirectDisplayID?) -> ScreenState {
+        state(for: id.flatMap { currentScreens().first(id: $0) })
+    }
+
+    func setState(_ state: ScreenState, for screen: ScreenInfo) {
+        screenStates[screen.uuid] = state
     }
 
     func updateActiveScreen(_ change: (inout ScreenState) -> Void) {
         scoped {
-            guard running, let id = focusedScreen()?.id else { return }
-            var state = state(for: id)
+            guard running, let screen = focusedScreen() else { return }
+            var state = state(for: screen)
             change(&state)
-            setState(state, for: id)
-            scheduleRetile()
+            setState(state, for: screen)
+            retile()
         }
     }
 }

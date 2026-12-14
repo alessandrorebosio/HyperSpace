@@ -4,6 +4,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = ConfigStore()
     private let remapper = KeyboardRemapper()
     private let windowManager = WindowManager()
+    private let mouseDPI = MouseDPI()
     /// Made with the Accessibility permission (`applyTrusted`), not before: quitting without
     /// it must not create the tap and the sliders just to stop them.
     private var madeEdgeSliders: EdgeSliders?
@@ -24,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switchKeys: { [unowned self] in config?.tiling.switchKeys ?? [:] }
     ))
     private lazy var runner = ActionRunner(
-        windowManager: windowManager, overview: overview,
+        windowManager: windowManager, overview: overview, mouseDPI: mouseDPI,
         reload: { [weak self] in self?.store.reload() },
         toggleTiling: { [weak self] in
             guard let self else { return }
@@ -40,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     )
     private lazy var settingsWindow = SettingsWindowController(
-        remapper: remapper, eventTap: eventTap,
+        remapper: remapper, eventTap: eventTap, mouseDPI: mouseDPI,
         actions: GeneralModel.Actions(
             openConfig: { [unowned self] in store.openInEditor() },
             relocateConfig: { [unowned self] url, moving in try store.relocate(to: url, moving: moving) },
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the config error: it goes with the next write that succeeds, not only with a load.
     private var tilingWriteError: String?
     private var config: Config?
+    private let dpiIndicator = DPIIndicator()
 
     /// Opened by macOS at login rather than by the user.
     private var launchedAtLogin = false
@@ -96,6 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             statusMenu.tapUnavailable = eventTap.isTapUnavailable
         }
+        mouseDPI.onSwitch = { [dpiIndicator] dpi, index, count in dpiIndicator.show(dpi: dpi, index: index, count: count) }
+        mouseDPI.start()
         store.onChange = { [weak self] in self?.apply($0) }
         windowManager.onWorkspaceChange = { [weak self] in
             self?.statusMenu.workspaces = $0
@@ -162,7 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "Event tap: \(eventTap.isTapUnavailable ? "unavailable (cannot be created, retried every \(Int(EventTap.tapRetryInterval)) s)" : "available")",
             "Devices: " + (Peripherals.batteries().map { "\($0.name) \($0.percent)%\($0.charging ? " charging" : "")" }.joined(separator: ", ").nilIfEmpty ?? "none with a battery"),
             "Keyboard: \(eventTap.isKeyboardLocked ? "locked" : "active"); keyboards: " +
-                remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", "),
+                remapper.connectedKeyboards().map { $0.product.isEmpty ? "?" : $0.product }.joined(separator: ", ")
+                + (remapper.refused.isEmpty ? "" : "; remaps refused by: " + remapper.refused.joined(separator: ", ")),
         ]
         lines.insert(contentsOf: eventTap.debugLines(), at: 4)
         let trackpad = config?.trackpad ?? TrackpadConfig()
@@ -174,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + (trackpad.isActive
                 ? "; " + (madeEdgeSliders.map { $0.isAvailable ? "\($0.deviceCount) trackpad(s)" : "MultitouchSupport not available" } ?? "not started")
                 : ""))
+        lines.append(mouseDPI.debugLine)
         for problem in statusMenu.problems { lines.append("Problem: \(problem.text)") }
         lines.append(windowManager.debugReport())
         return lines.joined(separator: "\n")
@@ -181,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         remapper.reset()
+        mouseDPI.releaseButtons()
         madeEdgeSliders?.stop()
         windowManager.saveState()
         windowManager.restoreHiddenWindows()
@@ -207,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.config = config
             statusMenu.tilingEnabled = config.tiling.enabled
             remapper.apply(config.remaps)
+            mouseDPI.apply(config.dpiPresets)
             if config.tap.suppressCapsLock { CapsLock.turnOff() }
             if trusted { applyTrusted(config) }
             // Ends a config error only: a missing permission stays reported until it is granted.

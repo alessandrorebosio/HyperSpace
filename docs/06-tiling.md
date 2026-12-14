@@ -1,7 +1,7 @@
 # 6. Tiling
 
 Tiling is implemented by `Tiling/WindowManager.swift` (and its `WindowManager+*.swift` extensions), `Layout.swift` and `ColumnLayout.swift`. Enable it with `tiling.enabled` (default `true`) or the *Tiling* switch.
-When it is off, HyperSpace stops observing apps, brings every parked window back (without waiting for slow apps; only quitting waits, up to 1.5 s) and discards its window state, columns and per-display layouts included: turned on again, it starts from the saved state like a launch.
+When it is off, HyperSpace first saves its state (as on quit), stops observing apps, brings every parked window back (without waiting for slow apps; only quitting waits, up to 1.5 s) and discards its window state, columns and per-display layouts included: turned on again, it starts from the saved state like a launch.
 
 ## What gets tiled
 
@@ -58,7 +58,8 @@ In `accordion` and in `monocle` (whose windows cover each other just the same), 
   preferring windows that overlap on the perpendicular axis (others are penalised).
 - **`swap <dir>`**: in `columns` as above; in the other layouts it finds the neighbour among *tiled* visible windows (also on other displays) and exchanges order, weight, column slot, workspace (dialogs included) and frames — so the window can cross displays (`exchange`, shared with drag and drop).
 - **`swap master`**: exchanges the window with the first tiled window of its workspace.
-- `swap`, `swap master`, `accordion` and drag and drop act on tiled windows only: on a floating or scratchpad window they do nothing.
+- `swap`, `swap master`, `accordion` and drag and drop act on tiled windows only: on a floating or scratchpad window they do nothing. "Tiled" means the same everywhere (`WindowManager.isTiled`): taking a tile, on screen, and not native full screen, so a full-screen window is neither laid out nor swapped, resized or made master.
+- Commands you give (shortcuts, the `retile` action) retile at once (`retile`); events (notifications, timers) coalesce into one retile a moment later (`scheduleRetile`). Neither runs while the apps running at start are still being picked up: that ends with one retile of its own.
 - While the focus is held on an empty display (see [Empty workspaces](07-workspaces-and-displays.md#empty-workspaces)) the window left behind on the other display is not the focused one for any command: `focus`, `swap`, `resize`, `float`, `accordion`, `move-to-workspace` and `move-to-scratchpad` leave it alone.
 - **`float`**: toggles floating for the focused window; a floating window is raised and focused. The choice is remembered (and saved) and config reloads no longer override it.
 
@@ -81,7 +82,7 @@ In `accordion` and in `monocle` (whose windows cover each other just the same), 
 
 A window floats if any of these holds (rules 2–3: `TilingConfig.floats`):
 
-1. it is **dialog-like** (`AX.isDialogLike`), in any app: a standard window with a close button but no full-screen button and a missing or disabled zoom button, such as the Finder's Empty Trash and Copy progress windows or fixed-size alerts. Windows with no title-bar buttons at all (borderless terminals) still tile;
+1. it is **dialog-like** (`AX.isDialogLike`), in any app: a standard window with a close button but no full-screen button and a missing or disabled zoom button, or a size that cannot be set (not resizable), such as the Finder's Empty Trash and Copy progress windows, the Calculator, System Settings or fixed-size alerts. Windows with no title-bar buttons at all (borderless terminals) still tile;
 2. its bundle id is in `tiling.floating`;
 3. a `floatingWindows` rule matches: `app` (bundle id; absent/empty = any app) and `title` (case-insensitive *substring* of the window title; an empty title never matches);
 4. you toggled it with `float` (a user override: it wins over the rules and is saved in `workspaces.json`, so it survives restarts).
@@ -96,7 +97,8 @@ A window floats if any of these holds (rules 2–3: `TilingConfig.floats`):
 
 - Title rules are applied when the window is tracked and again on every **title change** (many windows get their title a moment after opening), unless the window has a user override.
 - On a config reload, rules are re-evaluated for all windows without a user override.
-- Floating windows are not moved by the layout. When their workspace is hidden they are parked like tiled ones; when the workspace comes back, they return to their frame (or, if their frame was on another display, take the same place and size relative to the display now showing the workspace).
+- A floating window **opened** while HyperSpace runs (a dialog, a window that cannot be resized, a window of a floating rule) comes up **in the middle of the display** showing its workspace, the first time a retile finds it on screen (`centersWhenShown`). Windows already open when HyperSpace starts, windows found again after a restart, scratchpad windows, and windows made floating later (`float`, a title that changes) keep their place.
+- Floating windows are not moved by the layout otherwise. When their workspace is hidden they are parked like tiled ones; when the workspace comes back, they return to their frame (or, if their frame was on another display, take the same place and size relative to the display now showing the workspace).
 - In *Settings → Window Rules → Floating*: an app with no title = all its windows; "Any app" with a title = title rule for every app.
 
 ## Dialogs

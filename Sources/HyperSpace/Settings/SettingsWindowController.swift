@@ -54,7 +54,7 @@ final class SettingsNavigation: ObservableObject {
         var summary: String {
             switch self {
             case .keyboard: return "Remap keys, on every keyboard or just one, and lock the keyboard to clean it."
-            case .mouse: return "Give extra mouse buttons an action and choose the scroll direction."
+            case .mouse: return "Give extra mouse buttons an action, choose the scroll direction and the DPI presets."
             case .trackpad: return "Slide along the edges for the volume, the brightness or seeking; double-tap a corner to run an action."
             case .tiling: return "How windows are arranged on each display."
             case .workspaces: return "Virtual workspaces, their shortcuts and the apps that open in each."
@@ -81,13 +81,13 @@ struct SettingsModels {
     let tiling: TilingModel
     let general: GeneralModel
 
-    init(remapper: KeyboardRemapper, eventTap: EventTap, actions: GeneralModel.Actions) {
+    init(remapper: KeyboardRemapper, eventTap: EventTap, mouseDPI: MouseDPI, actions: GeneralModel.Actions) {
         // The file is read once for every page. One with a syntax error, or one that cannot be
         // read, shows as empty, every page saying why (nothing can be saved until it is fixed);
         // the fix then loads.
         let (data, config) = ConfigWriter.parseFile(ConfigStore.url)
         keyboard = KeyboardModel(remapper: remapper, eventTap: eventTap, config: config ?? [:])
-        mouse = MouseModel(eventTap: eventTap, config: config ?? [:])
+        mouse = MouseModel(eventTap: eventTap, mouseDPI: mouseDPI, config: config ?? [:])
         trackpad = TrackpadModel(config: config ?? [:])
         tiling = TilingModel(eventTap: eventTap, config: config ?? [:])
         general = GeneralModel(actions: actions)
@@ -147,6 +147,8 @@ struct SettingsRoot: View {
     /// Not observed here: a change of General (the login switch, the file's path) would redraw
     /// the whole window. `PermissionGate` and `SidebarStatus` observe it.
     let general: GeneralModel
+    /// Not observed here either: only the page's title bar follows the scroll.
+    private let scroll = PageScroll()
 
     private typealias Page = SettingsNavigation.Page
 
@@ -180,7 +182,7 @@ struct SettingsRoot: View {
                 case .keyboard: KeyboardView(model: keyboard)
                 case .mouse: MouseView(model: mouse)
                 case .trackpad: TrackpadView(model: trackpad)
-                case .tiling: TilingView(model: tiling.options, status: tiling.saveStatus)
+                case .tiling: TilingView(store: tiling, model: tiling.options)
                 case .workspaces:
                     WorkspacesView(store: tiling, model: tiling.workspaces, capture: tiling.capture,
                                    conflicts: tiling.conflicts, apps: tiling.apps)
@@ -192,7 +194,8 @@ struct SettingsRoot: View {
                 case .general: GeneralView(model: general)
                 }
             }
-            .navigationTitle(page.title)
+            .environment(\.pageScroll, scroll)
+            .overlay(alignment: .top) { PageBar(scroll: scroll, page: page) }
         }
         .environment(\.openConfig, general.actions.openConfig)
         .frame(minWidth: SettingsWindowController.minimumSize.width, minHeight: SettingsWindowController.minimumSize.height)
@@ -254,8 +257,8 @@ private struct SidebarStatus: View {
     }
 }
 
-/// Liquid Glass: no opaque toolbar band; the content scrolls under the title bar like in
-/// the system apps.
+/// No toolbar band of the system's: the content scrolls under the title bar, whose background
+/// and title are the page's (`PageBar`).
 private struct GlassToolbar: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 14, *) {
@@ -289,6 +292,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private let remapper: KeyboardRemapper
     private let eventTap: EventTap
+    private let mouseDPI: MouseDPI
     private let actions: GeneralModel.Actions
     private var window: NSWindow?
     private var models: SettingsModels?
@@ -296,17 +300,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var shownURL = ConfigStore.url
     private var observers: [NSObjectProtocol] = []
 
-    init(remapper: KeyboardRemapper, eventTap: EventTap, actions: GeneralModel.Actions) {
+    init(remapper: KeyboardRemapper, eventTap: EventTap, mouseDPI: MouseDPI, actions: GeneralModel.Actions) {
         self.remapper = remapper
         self.eventTap = eventTap
+        self.mouseDPI = mouseDPI
         self.actions = actions
     }
 
     func show() {
         if window == nil {
-            let models = SettingsModels(remapper: remapper, eventTap: eventTap, actions: actions)
+            let models = SettingsModels(remapper: remapper, eventTap: eventTap, mouseDPI: mouseDPI, actions: actions)
             let navigation = SettingsNavigation()
-            navigation.onSwitch = { [weak self] in self?.models?.stopCaptures() }
+            navigation.onSwitch = { [weak self, unowned navigation] in
+                self?.models?.stopCaptures()
+                self?.window?.title = navigation.page.title
+            }
             let root = SettingsRoot(navigation: navigation, models: models)
             let window = Self.makeWindow(root, size: Self.defaultSize)
             window.delegate = self
@@ -346,18 +354,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let controller = NSHostingController(rootView: root)
         // Only a minimum size: the preferred size would pin the window and block resizing.
         controller.sizingOptions = [.minSize]
-        // SwiftUI owns the toolbar and the title (the page's), so the sidebar is the system
+        // SwiftUI owns the toolbar, so the sidebar is the system
         // Liquid Glass one and lines up with the window controls. This only takes when the
         // controller is set on an existing window, not with NSWindow(contentViewController:).
-        if #available(macOS 14, *) { controller.sceneBridgingOptions = [.all] }
+        if #available(macOS 14, *) { controller.sceneBridgingOptions = [.toolbars] }
 
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.contentViewController = controller
-        if #unavailable(macOS 14) { window.title = "HyperSpace" }
         window.toolbarStyle = .unified
         window.titlebarAppearsTransparent = true
+        // The page's name, for VoiceOver and the Window menu: `PageBar` draws it. (Not bridged
+        // from SwiftUI, which would show it again.)
+        window.title = root.navigation.page.title
+        window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.contentMinSize = minimumSize
         window.setContentSize(size)

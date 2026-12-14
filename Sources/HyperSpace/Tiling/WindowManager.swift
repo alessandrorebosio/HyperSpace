@@ -1,24 +1,5 @@
 import AppKit
 
-struct ScreenState {
-    var layout: LayoutKind
-    var ratio: CGFloat
-
-    /// The master area grows by `delta` (a share of the screen), within `TilingConfig.ratioRange`.
-    mutating func adjustRatio(by delta: CGFloat) {
-        ratio = (ratio + delta).clamped(to: TilingConfig.ratioRange)
-    }
-}
-
-struct DragSession {
-    let mode: DragMode
-    let element: AXUIElement
-    let pid: pid_t
-    let id: CGWindowID?
-    let start: CGPoint
-    let frame: CGRect
-}
-
 /// Event-driven tiling window manager with virtual workspaces.
 ///
 /// - Window lifecycle comes from AX observers and NSWorkspace notifications; the only poll
@@ -59,6 +40,8 @@ final class WindowManager {
     var screenStates: [String: ScreenState] = [:]
     private var workspaceObservers: [NSObjectProtocol] = []
     private var screenObserver: NSObjectProtocol?
+    /// Sees the user's clicks (see `noteClick`).
+    private var clickMonitor: Any?
     /// Bursts of events become one retile, one focus lookup, one snap-back check, one save.
     private let retileCoalescer = Coalescer(delay: Delay.retile)
     let focusCoalescer = Coalescer()
@@ -79,6 +62,9 @@ final class WindowManager {
     /// when it comes back.
     var departed: [String: Int] = [:]
     let displayMonitor = DisplayMonitor()
+    /// Counts the display changes that may fit the workspaces to fewer displays (see
+    /// `displaysChanged`): only the last one does, once the displays have settled.
+    var fitGeneration = 0
     /// Clicks the desktop of a display with nothing to focus, so macOS makes it the active one.
     lazy var focusAnchor: FocusAnchor = {
         let anchor = FocusAnchor()
@@ -132,13 +118,16 @@ final class WindowManager {
     /// The same for frames that only have to be told apart roughly (a window covering a whole
     /// display, a floating window already where it should be).
     static let looseTolerance: CGFloat = 2
-    /// For this long after we move a window, the moves it reports are ours (or the app's
-    /// answer to ours), not the user's.
-    static let ownMoveSettle: TimeInterval = 0.5
-    /// How long the displays read last are good for outside a command: bursts of events (every
-    /// focus change asks) read them once. A display change drops them at once; this only
-    /// bounds how late a change with no notification (the Dock resized) is seen.
-    static let screensLifetime: TimeInterval = 1
+    /// The least share of a split resizing leaves a window or column (a weight, against the
+    /// others' total): it never vanishes from its split.
+    static let minimumWeight: CGFloat = 0.05
+    /// A window showing no more than this many points across (or down) on every display, or
+    /// less than `parkedShare` of itself, is parked: out of view but for a sliver.
+    static let parkedSliver: CGFloat = 40
+    static let parkedShare: CGFloat = 0.1
+    /// How far (as a share of each dimension) a size an app took may be from the one asked
+    /// for and still be its sizing steps (a terminal's character cells), not a refusal.
+    static let nearFitShare: CGFloat = 0.1
 
     /// How many times an app that cannot be watched yet (still launching) is tried again.
     static let watchAttempts = 20
@@ -147,6 +136,15 @@ final class WindowManager {
 
     /// The waits of the window manager, in seconds.
     enum Delay {
+        /// For this long after we move a window, the moves it reports are ours (or the app's
+        /// answer to ours), not the user's.
+        static let ownMoveSettle: TimeInterval = 0.5
+        /// How long the displays read last are good for outside a command: bursts of events (every
+        /// focus change asks) read them once. A display change drops them at once; this only
+        /// bounds how late a change with no notification (the Dock resized) is seen.
+        static let screensLifetime: TimeInterval = 1
+        /// On quit, the longest the writes bringing parked windows back are waited for.
+        static let quitFlush: TimeInterval = 1.5
         /// Bursts of events become one retile.
         static let retile: TimeInterval = 0.03
         /// Between two looks at the mouse buttons while a window moved by hand is still held.
@@ -157,6 +155,9 @@ final class WindowManager {
         static let focusIgnore: TimeInterval = 0.6
         /// An app that has not come to the front by then is activated and focused once more.
         static let focusRetry: TimeInterval = 0.15
+        /// After a click on a window, another window of its app reported focused (one parked
+        /// in a hidden workspace) is an old focus the app tells first, for this long.
+        static let clickFocus: TimeInterval = 1
         /// Some apps put a new window on screen a moment after announcing it.
         static let newWindowSettle: TimeInterval = 0.25
         /// An app launched less than this ago is still opening (its windows are new ones).
@@ -239,7 +240,7 @@ final class WindowManager {
         let now = ProcessInfo.processInfo.systemUptime
         let screens: [ScreenInfo]
         // Only while running: stopped, nothing tells when the displays change.
-        if running, let read = screensRead, now - read.at < Self.screensLifetime {
+        if running, let read = screensRead, now - read.at < Delay.screensLifetime {
             screens = read.screens
         } else {
             screens = ScreenInfo.current(leavingOut: displayMonitor.absent)
@@ -249,7 +250,7 @@ final class WindowManager {
         return screens
     }
 
-    /// The displays as read last and when (see `screensLifetime`); nil after a display change.
+    /// The displays as read last and when (see `Delay.screensLifetime`); nil after a display change.
     var screensRead: (screens: [ScreenInfo], at: TimeInterval)?
 
     func currentBounds() -> [CGWindowID: CGRect] {
@@ -359,6 +360,12 @@ final class WindowManager {
         }
         displayMonitor.onChange = { [weak self] in self?.displaysChanged() }
         displayMonitor.start()
+        // Clicks in other apps (a global monitor only sees those): the display clicked is where
+        // you work. The ones we post ourselves (the focus anchor's, mouse mappings) are left out.
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let cgEvent = event.cgEvent, !cgEvent.isOurs else { return }
+            self?.noteClick(at: cgEvent.location)
+        }
 
         // Window elements use the global AX timeout (6 s by default): an app still busy
         // launching at login must not stall the window manager that long.
@@ -432,6 +439,8 @@ final class WindowManager {
         screenObserver = nil
         displayMonitor.onChange = nil
         displayMonitor.stop()
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         releaseHeldFocus()
         apps.values.forEach { $0.invalidate() }
         apps.removeAll()
@@ -503,14 +512,26 @@ final class WindowManager {
         return true
     }
 
-    /// A window taking a tile that is on screen (not minimized, its app not hidden, on this Space).
-    func isTiled(_ window: ManagedWindow, bounds: [CGWindowID: CGRect]) -> Bool {
-        takesTile(window) && bounds[window.id] != nil
+    /// A window the layout places now: it takes a tile and is on screen (not minimized, its
+    /// app not hidden, on this Space), and does not look native full screen (it covers its
+    /// display: macOS owns it then; a parked one never does). The one definition of "tiled",
+    /// for the retile and for every command that works among the tiles (swap, resize, drag).
+    /// `displays` are the displays' frames and tiling areas (see `tilingDisplays`), when known.
+    func isTiled(_ window: ManagedWindow, bounds: [CGWindowID: CGRect],
+                 displays: [(frame: CGRect, area: CGRect)]? = nil) -> Bool {
+        guard takesTile(window), let frame = bounds[window.id] else { return false }
+        return window.hiddenFrame != nil || !Self.isFullScreen(frame, displays: displays ?? tilingDisplays())
     }
 
-    /// Tiled windows of a workspace that are on screen, in tiling order.
+    /// Each display's frame and tiling area, to tell a native full-screen window (`isFullScreen`).
+    func tilingDisplays() -> [(frame: CGRect, area: CGRect)] {
+        currentScreens().map { (frame: $0.frame, area: area(of: $0)) }
+    }
+
+    /// Tiled windows of a workspace (see `isTiled`), in tiling order.
     func tiledWindows(in workspace: Int, bounds: [CGWindowID: CGRect]) -> [ManagedWindow] {
-        orderedWindows.filter { $0.workspace == workspace && isTiled($0, bounds: bounds) }
+        let displays = tilingDisplays()
+        return orderedWindows.filter { $0.workspace == workspace && isTiled($0, bounds: bounds, displays: displays) }
     }
 
     /// Windows taking a tile in a workspace, on screen or not (minimized, app hidden, another
@@ -530,10 +551,27 @@ final class WindowManager {
         DispatchQueue.main.asyncAfter(delays: delays) { [weak self] in self?.scheduleRetile() }
     }
 
+    // When to retile:
+    // - Events (AX and NSWorkspace notifications, timers, a focus followed) call
+    //   `scheduleRetile`: bursts become one retile, a moment later.
+    // - A command the user just gave (a shortcut, the retile action) calls `retile`: the
+    //   windows move at once, and the focus it moves next lands on the new frames.
+    // - A second pass within the same command is scheduled: the command's scope keeps the
+    //   window frames it read before the first one.
+    // Both wait while the running apps are adopted at start: the adoption retiles once at
+    // its end, with every window found and the saved layout applied. `layOut` itself is only
+    // called through them.
+
     /// Coalesces bursts of events (an app opening five windows) into one retile.
     func scheduleRetile() {
         guard running, !discovery.adopting else { return }
-        retileCoalescer.schedule { [weak self] in self?.retile() }
+        retileCoalescer.schedule { [weak self] in self?.layOut() }
+    }
+
+    /// Retiles at once, for a command the user just gave (see above).
+    func retile() {
+        guard !discovery.adopting else { return }
+        layOut()
     }
 
     /// Retiles once no mouse button is held (the user may still be dragging the window).
@@ -547,7 +585,8 @@ final class WindowManager {
         }
     }
 
-    func retile() {
+    /// Places every window: see `scheduleRetile` and `retile` for when.
+    private func layOut() {
         guard running, config.enabled, dragState.session == nil, !dragState.starting else { return }
         scoped {
             syncDisplays()
@@ -563,9 +602,11 @@ final class WindowManager {
                     parkOrKeepHidden(window, bounds: bounds, screens: screens)
                 case .scratchpad(shown: true):
                     // A dialog of a shown scratchpad window comes back with it (the window
-                    // itself is placed by `showScratchpad`).
-                    if let owner = scratchpadOwner(of: window), let frame = bounds[owner.id],
-                       let screen = screens.screen(for: frame) {
+                    // itself is placed by `showScratchpad`), on the display it was shown on:
+                    // its frame read here may still be its parking corner (the move is on its way).
+                    if let owner = scratchpadOwner(of: window),
+                       let screen = owner.scratchpadDisplay.flatMap({ screens.first(id: $0) })
+                        ?? bounds[owner.id].flatMap({ screens.screen(for: $0) }) {
                         restore(window, on: screen, screens, from: bounds[window.id])
                     }
                 case .workspace(let workspace):
@@ -574,6 +615,13 @@ final class WindowManager {
                     } else if window.isFloating, let id = display(showing: workspace), let screen = screens.first(id: id) {
                         if window.hiddenFrame != nil {
                             restore(window, on: screen, screens, from: bounds[window.id])
+                        } else if window.centersWhenShown, let frame = bounds[window.id] {
+                            // Just opened: in the middle of the display showing its workspace.
+                            window.centersWhenShown = false
+                            let centered = screen.centered(frame.size)
+                            if !frame.isClose(to: centered, tolerance: Self.frameTolerance) {
+                                setFrame(window, centered, from: frame, screens: screens)
+                            }
                         } else if let frame = bounds[window.id], !window.movedByUsRecently, Self.isOutOfSight(frame, on: screens) {
                             // On a display that is left out (asleep, on another input) or gone,
                             // where nothing brings it back: to the display showing its workspace.
@@ -584,15 +632,12 @@ final class WindowManager {
             }
 
             let membersByWorkspace = Dictionary(grouping: orderedWindows.filter(takesTile), by: \.workspace)
-            let displays = screens.map { (frame: $0.frame, area: area(of: $0)) }
+            let displays = tilingDisplays()
             for screen in screens {
                 guard let workspace = displayed[screen.id] else { continue }
                 let members = membersByWorkspace[workspace] ?? []
-                let tiled = members.filter { window in
-                    guard let frame = bounds[window.id] else { return false }
-                    return window.hiddenFrame != nil || !Self.isFullScreen(frame, displays: displays)
-                }
-                let state = state(for: screen.id)
+                let tiled = members.filter { isTiled($0, bounds: bounds, displays: displays) }
+                let state = state(for: screen)
                 if state.layout == .columns {
                     // Every member keeps its place, on screen or not (minimized, its app hidden,
                     // full screen, another Space): it comes back where it was.
@@ -646,7 +691,19 @@ final class WindowManager {
 
     /// The dialogs of a window: they share its workspace and come and go with it.
     func dialogWindows(of window: ManagedWindow) -> [ManagedWindow] {
-        windows.values.filter { $0.parent == window.id }
+        dialogWindows(of: [window])
+    }
+
+    /// The dialogs of several windows, in one look at the windows.
+    func dialogWindows(of owners: [ManagedWindow]) -> [ManagedWindow] {
+        let ids = Set(owners.map(\.id))
+        return windows.values.filter { $0.parent.map(ids.contains) ?? false }
+    }
+
+    /// The window a command on `window` acts on: for a dialog, the window it belongs to (it
+    /// moves with it, to a workspace or the scratchpad); else the window itself.
+    func owner(of window: ManagedWindow) -> ManagedWindow {
+        window.parent.flatMap { windows[$0] } ?? window
     }
 
     /// Puts a window in a workspace, with its dialogs (they share its workspace); returns them all.
@@ -659,8 +716,7 @@ final class WindowManager {
 
     /// `current`, when known, lets a move within a display skip the writes it does not need.
     func setFrame(_ window: ManagedWindow, _ frame: CGRect, from current: CGRect? = nil, screens: [ScreenInfo]? = nil) {
-        window.movedByUs = Date()
-        window.moves.withLock { $0 += 1 }
+        window.noteOwnMove()
         let sameDisplay = current.map { Self.sameDisplay($0, frame, screens ?? currentScreens()) } ?? false
         let steps = Self.frameSteps(from: current, to: frame, sameDisplay: sameDisplay)
         guard !steps.isEmpty else { return }
@@ -690,7 +746,8 @@ final class WindowManager {
                 AX.setPosition(element, frame.origin)
                 AX.setSize(element, frame.size)
             }
-            if failure != .success {
+            // A window closed while the move waited for its turn: nothing failed.
+            if failure != .success, failure != .invalidUIElement {
                 axState?.enhancedUI = nil
                 DispatchQueue.main.async { self?.note("moving a window of \(name) failed: AX error \(failure.rawValue)") }
             }

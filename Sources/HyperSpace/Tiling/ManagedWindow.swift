@@ -13,6 +13,9 @@ final class ManagedWindow {
     var isDialog = false
     /// The window a dialog belongs to: it shares its workspace and comes to the front with it.
     var parent: CGWindowID?
+    /// A floating window just opened: centered on its display the first time a retile finds
+    /// it on screen (see `WindowManager.retile`).
+    var centersWhenShown = false
     /// Set once the user toggles floating by hand; config reloads then leave it alone.
     var userOverride = false
     var workspace = 0
@@ -26,8 +29,8 @@ final class ManagedWindow {
     var weight: CGFloat = 1
     /// When we last moved it: the moves this causes are ours, not the user's.
     var movedByUs = Date.distantPast
-    /// Moved by us a moment ago (`WindowManager.ownMoveSettle`): a move it reports now is ours.
-    var movedByUsRecently: Bool { Date().timeIntervalSince(movedByUs) <= WindowManager.ownMoveSettle }
+    /// Moved by us a moment ago (`WindowManager.Delay.ownMoveSettle`): a move it reports now is ours.
+    var movedByUsRecently: Bool { Date().timeIntervalSince(movedByUs) <= WindowManager.Delay.ownMoveSettle }
     /// The tile on another display it was last sent to with a look again a moment later (see
     /// `WindowManager.setFrame`): not looked at again for that same tile until it got there, so
     /// a window that cannot go (its app hung, a minimum size keeping it on the other display)
@@ -37,11 +40,21 @@ final class ManagedWindow {
     var scratchpad = false
     /// A scratchpad window on screen (a workspace switch hides it).
     var scratchpadShown = false
+    /// The display a shown scratchpad window was put on: its dialogs come back there, while
+    /// the move taking it there (from its parking corner, maybe on another display) is on its way.
+    var scratchpadDisplay: CGDirectDisplayID?
     /// When it last had the focus: tells which window of its app you work in.
     var focusedAt = Date.distantPast
     /// The title as last read (when found, then on every title change notification), so the
     /// menu and the floating rules need no AX round trip on the main thread.
     var title: String?
+
+    /// A move we are about to ask of it (`setFrame`, parking): the moves it reports next are
+    /// ours, and a follow-up of an earlier move (see `moves`) is dropped.
+    func noteOwnMove() {
+        movedByUs = Date()
+        moves.withLock { $0 += 1 }
+    }
 
     init(id: CGWindowID, element: AXUIElement, pid: pid_t, bundleID: String?) {
         self.id = id

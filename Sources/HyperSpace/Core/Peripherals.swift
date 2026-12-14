@@ -53,23 +53,29 @@ enum Peripherals {
     }
 
     private static func battery(of service: io_object_t) -> PeripheralBattery? {
-        guard let percent = (property(service, "BatteryPercent") as? NSNumber)?.intValue, (0...100).contains(percent) else { return nil }
-        let name = property(service, "Product") as? String ?? "Wireless device"
-        let page = (property(service, "PrimaryUsagePage") as? NSNumber)?.intValue
-        let usage = (property(service, "PrimaryUsage") as? NSNumber)?.intValue
-        let kind: PeripheralBattery.Kind
-        if name.localizedCaseInsensitiveContains("trackpad") {
-            kind = .trackpad
-        } else if name.localizedCaseInsensitiveContains("keyboard") || (page == 1 && usage == 6) {
-            kind = .keyboard
-        } else if name.localizedCaseInsensitiveContains("mouse") || (page == 1 && usage == 2) {
-            kind = .mouse
-        } else {
-            kind = .other
-        }
+        battery(percent: (property(service, "BatteryPercent") as? NSNumber)?.intValue,
+                name: property(service, "Product") as? String,
+                usagePage: (property(service, "PrimaryUsagePage") as? NSNumber)?.intValue,
+                usage: (property(service, "PrimaryUsage") as? NSNumber)?.intValue,
+                statusFlags: (property(service, "BatteryStatusFlags") as? NSNumber)?.intValue)
+    }
+
+    /// A battery from what the registry says of a device; nil without a level that makes sense.
+    static func battery(percent: Int?, name: String?, usagePage: Int?, usage: Int?, statusFlags: Int?) -> PeripheralBattery? {
+        guard let percent, (0...100).contains(percent) else { return nil }
+        let name = name ?? "Wireless device"
         // BatteryStatusFlags: bit 1 (value 2) means charging on Apple devices.
-        let flags = (property(service, "BatteryStatusFlags") as? NSNumber)?.intValue ?? 0
-        return PeripheralBattery(name: name, kind: kind, percent: percent, charging: flags & 2 != 0)
+        return PeripheralBattery(name: name, kind: kind(name: name, usagePage: usagePage, usage: usage),
+                                 percent: percent, charging: (statusFlags ?? 0) & 2 != 0)
+    }
+
+    /// What a device is, by its name first (a trackpad is a pointer too), else by its HID usage:
+    /// Generic Desktop (page 1) keyboard (6) or mouse (2).
+    static func kind(name: String, usagePage: Int?, usage: Int?) -> PeripheralBattery.Kind {
+        if name.localizedCaseInsensitiveContains("trackpad") { return .trackpad }
+        if name.localizedCaseInsensitiveContains("keyboard") || (usagePage == 1 && usage == 6) { return .keyboard }
+        if name.localizedCaseInsensitiveContains("mouse") || (usagePage == 1 && usage == 2) { return .mouse }
+        return .other
     }
 
     /// A property of the service or, failing that, of the devices above it.

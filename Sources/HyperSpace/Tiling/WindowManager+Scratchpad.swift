@@ -47,7 +47,7 @@ extension WindowManager {
             guard running else { return }
             guard let name else {
                 // A dialog goes with its window, as with move-to-workspace.
-                if let focused = focused() { toggleScratchpadTiling(focused.parent.flatMap { windows[$0] } ?? focused) }
+                if let focused = focused() { toggleScratchpadTiling(owner(of: focused)) }
                 return
             }
             guard let (_, mine) = appWindows(of: name) else { return }
@@ -114,20 +114,21 @@ extension WindowManager {
             let current = currentBounds()[window.id]
             log.debug("show scratchpad window \(window.id) (\(window.appLabel, privacy: .public)) on display \(screen.id)")
             window.scratchpadShown = true
+            window.scratchpadDisplay = screen.id
             window.hiddenFrame = nil
             setFrame(window, frame, from: current, screens: screens)
             // Apps that size in steps (terminals) or have a minimum size miss the exact size:
             // centered on what they took, and the other scratchpad windows take it too.
             let element = window.element
             let misses = { (size: CGSize) in !size.isClose(to: frame.size, tolerance: Self.frameTolerance) }
-            // Hidden again or moved meanwhile (within the 0.1 s of the retry): left alone.
+            // Hidden again or moved meanwhile (before the retry, `Delay.scratchpadRefit` later): left alone.
             let moves = window.moves
             let move = moves.withLock { $0 }
             let stillOurs = { moves.withLock { $0 } == move }
             axQueues.perform(window.pid, retryAfter: Delay.scratchpadRefit) { [weak self] isRetry in
                 guard stillOurs(), var size = AX.size(element) else { return false }
                 // Coming from another display, some apps resize themselves a moment after the
-                // move (a different scale): look again 0.1 s later (the app's queue is free
+                // move (a different scale): look again a moment later (the app's queue is free
                 // meanwhile) and ask once more before taking their size as their best.
                 if misses(size) {
                     if !isRetry { return true }
@@ -181,7 +182,7 @@ extension WindowManager {
             log.debug("hide scratchpad window \(window.id) (\(window.appLabel, privacy: .public))")
         }
         // Its dialogs go with it.
-        for dialog in pad.flatMap(dialogWindows) where dialog.hiddenFrame == nil {
+        for dialog in dialogWindows(of: pad) where dialog.hiddenFrame == nil {
             guard let shown = bounds[dialog.id] else { continue }
             hide(dialog, from: shown, screens: screens)
         }
@@ -196,9 +197,9 @@ extension WindowManager {
     }
 
     /// A size missing `target` only by an app's sizing steps (a terminal's character cells):
-    /// within 10% in each dimension.
+    /// within `nearFitShare` in each dimension.
     static func isNearFit(_ size: CGSize, _ target: CGSize) -> Bool {
-        abs(size.width - target.width) <= target.width * 0.1 && abs(size.height - target.height) <= target.height * 0.1
+        abs(size.width - target.width) <= target.width * nearFitShare && abs(size.height - target.height) <= target.height * nearFitShare
     }
 
     /// Centered in the visible area, `size` being fractions of it.

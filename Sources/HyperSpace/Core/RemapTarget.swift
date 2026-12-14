@@ -31,6 +31,9 @@ enum RemapTarget: Equatable {
             guard keyCode == nil else { throw ConfigError("'\(text)': a combination can contain only one non-modifier key") }
             guard let key = KeyCodes.lookup(token) else { throw ConfigError("unknown key '\(token)' in '\(text)'") }
             guard let code = key.keyCode else { throw ConfigError("'\(token)' cannot be part of a combination") }
+            // Caps lock and fn are no modifier of a combination, and the tap could only post them
+            // as a key press, which macOS never sends for them (`KeyCombo.parse` refuses them too).
+            guard !KeyCodes.flagKeyCodes.contains(code) else { throw KeyCombo.modifierKeyError(token, in: text, of: "a combination") }
             keyCode = code
             keyName = token
         }
@@ -64,6 +67,55 @@ enum RemapTarget: Equatable {
             return KeyInfo.label(for: text)
         }
     }
+}
+
+/// Which keyboards a remap rule applies to.
+enum KeyboardTarget: Equatable {
+    case all
+    case builtIn
+    case external
+    /// Case-insensitive substring of the keyboard's product name ("Magic Keyboard", "USB Receiver").
+    case product(String)
+
+    /// The config texts of the generic targets.
+    static let allText = "all"
+    static let builtInText = "builtin"
+    static let externalText = "external"
+
+    init(_ text: String?) {
+        guard let text else { self = .all; return }
+        switch text.lowercased() {
+        case "", Self.allText: self = .all
+        case Self.builtInText, "built-in", "internal": self = .builtIn
+        case Self.externalText: self = .external
+        default: self = .product(text)
+        }
+    }
+
+    /// When several rules remap the same key on a keyboard, the most specific one wins.
+    var specificity: Int {
+        switch self {
+        case .all: return 0
+        case .builtIn, .external: return 1
+        case .product: return 2
+        }
+    }
+
+    func matches(product: String, builtIn: Bool) -> Bool {
+        switch self {
+        case .all: return true
+        case .builtIn: return builtIn
+        case .external: return !builtIn
+        case .product(let name): return product.range(of: name, options: .caseInsensitive) != nil
+        }
+    }
+}
+
+/// A key remapped in HID on the keyboards `target` names (`KeyboardRemapper`).
+struct RemapRule: Equatable {
+    let from: UInt64
+    let to: UInt64
+    let target: KeyboardTarget
 }
 
 /// Hands out carrier keys for combinations, skipping any key the config uses itself: by HID

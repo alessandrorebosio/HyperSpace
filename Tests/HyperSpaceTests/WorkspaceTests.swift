@@ -139,18 +139,3 @@ import Testing
     }
 }
 
-/// Which accessibility elements the window manager never tiles.
-@Suite struct WindowProbeTests {
-    @Test func elementsNeverManagedAreToldFromWindowsNotMovableNow() {
-        func probe(_ role: String?, _ subrole: String?, _ kind: AX.WindowProbe.Kind) -> AX.WindowProbe {
-            AX.WindowProbe(element: AXUIElementCreateSystemWide(), id: 1, role: role, subrole: subrole, kind: kind,
-                           dialogLike: false, title: nil, frame: nil, mainWindow: nil)
-        }
-        #expect(probe(kAXWindowRole, "AXSheet", .other).isNeverManaged)
-        #expect(probe(kAXScrollAreaRole, nil, .other).isNeverManaged)
-        // A standard window whose position cannot be set right now may be movable later.
-        #expect(!probe(kAXWindowRole, kAXStandardWindowSubrole, .other).isNeverManaged)
-        #expect(!probe(kAXWindowRole, kAXStandardWindowSubrole, .standard).isNeverManaged)
-        #expect(!probe(kAXWindowRole, nil, .pending).isNeverManaged)
-    }
-}

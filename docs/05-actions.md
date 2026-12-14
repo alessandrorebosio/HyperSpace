@@ -53,7 +53,7 @@ Details in [Scratchpad](08-scratchpad.md).
 | Action | Arguments | Effect |
 |---|---|---|
 | `launch` | `<App name or bundle id>` | Open or bring the app forward. The name resolves as for `scratchpad`: a bundle id, else a running app showing that name, else an `.app` of that name in `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/Applications/Utilities`, `~/Applications`. If it is not found, or macOS cannot open it, an error is logged. |
-| `shell` | `<command>` | Run the command with `/bin/sh -c`; stdout and stderr discarded; the process is tracked until it ends. Requires an argument. |
+| `shell` | `<command>` | Run the command with `/bin/sh -c`; stdout discarded; a command that fails (non-zero exit or a signal) is logged as an error with the end of its stderr; the process is tracked until it ends. Requires an argument. |
 | `key` | `<combo>`, e.g. `key cmd+shift+4` | Send a synthetic key combination. Symbols are translated to the active layout ([Keyboard](03-keyboard.md#keyboard-layouts-and-symbols)). |
 | `reload` | — | Reload `config.json`. |
 | `none` | — | Does nothing: disables the key or button it is bound to. |
@@ -66,6 +66,7 @@ Details in [Scratchpad](08-scratchpad.md).
 | `system` | `mission_control` \| `app_windows` \| `show_desktop` | Mission Control, app windows, show desktop, via `CoreDockSendNotification` (works even when the system shortcuts are disabled or changed). |
 | `media` | `play_pause` \| `next` \| `previous` \| `volume_up` \| `volume_down` \| `mute` \| `brightness_up` \| `brightness_down` | Media keys as `NX_SYSDEFINED` events (key down + key up). |
 | `click` | modifiers, e.g. `click cmd` | Left click under the pointer with those modifiers. Empty argument = no modifiers; unknown modifier = error. |
+| `dpi` | `next` \| `previous` \| `<n>` (1–5) | Switch the Logitech mouse to the next, previous or n-th preset of `mouse.dpi` (wraps around), with a short indicator on screen ([Mouse](04-mouse.md#dpi-presets-dpi)). Nothing when there are no presets or no such mouse is connected. |
 
 ## Typical error messages
 
@@ -80,9 +81,10 @@ Details in [Scratchpad](08-scratchpad.md).
 | `missing argument in '…'` | `launch`/`shell`/`key` without an argument |
 | `expected back/forward in '…'` | `navigate` |
 | `unknown system action in '…'` / `unknown media key in '…'` | unknown argument |
+| `expected next, previous or a preset number from 1 to 5 in '…'` | `dpi` |
 
 ## Removed actions
 
-`display` (move the window to the next display) and `layout next` (next layout) were removed (commit `ab0bd52`): a config using them gets `unknown action 'display'` / `unknown layout in 'layout next'`.
+`display` (move the window to the next display) and `layout next` (next layout) were removed (commit `97e0738`): a config using them gets `unknown action 'display'` / `unknown layout in 'layout next'`.
 To bring a window to another display use the **Move window here** shortcut of the workspace that lives on that display (`move-to-workspace n`); pick the layout from Settings or with the `layout …` action.
 `focus-display` and `move-workspace-to-display` still exist.

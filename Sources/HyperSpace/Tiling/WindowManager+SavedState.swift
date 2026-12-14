@@ -53,9 +53,11 @@ extension WindowManager {
         guard !fresh.isEmpty else { return }
         order = Self.restoredOrder(order, savedIndex: restoreSession.index, placing: fresh)
         let idByIndex = Dictionary(restoreSession.index.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        let count = workspaceCount
         for (key, saved) in state.columns {
-            guard let workspace = Int(key) else { continue }
-            let arrangement = saved.map { $0.compactMap { idByIndex[$0] } }
+            // (A workspace removed since: its windows went to another one.)
+            guard let workspace = Int(key), workspace < count else { continue }
+            let arrangement = Self.restoredColumns(saved, ids: idByIndex, in: workspace, workspaces: windows.mapValues(\.workspace))
             let ids = Set(arrangement.joined())
             guard !ids.isDisjoint(with: fresh) else { continue }
             if ids.isDisjoint(with: restoreSession.applied) {
@@ -69,6 +71,16 @@ extension WindowManager {
             }
         }
         restoreSession.applied.formUnion(fresh)
+    }
+
+    /// A saved arrangement of `workspace` (indices into the saved windows) as window ids
+    /// (`ids`: the window each saved one was found as), keeping only the windows that are in
+    /// that workspace now (`workspaces`): an app rule may have put one elsewhere since. Every
+    /// column keeps its place, emptied or not, so the saved accordion indices still match
+    /// (`ColumnLayout` drops the empty ones).
+    static func restoredColumns(_ saved: [[Int]], ids: [Int: CGWindowID], in workspace: Int,
+                                workspaces: [CGWindowID: Int]) -> [[CGWindowID]] {
+        saved.map { column in column.compactMap { ids[$0] }.filter { workspaces[$0] == workspace } }
     }
 
     /// `order` with the `fresh` restored windows moved to their saved places: before the first
@@ -99,12 +111,15 @@ extension WindowManager {
                                        scratchpad: window.scratchpad ? true : nil))
         }
         var accordions: [String: [Int]] = [:]
-        for (workspace, layout) in columns {
-            let kept = layout.columns.filter { !$0.windows.compactMap { index[$0] }.isEmpty }
-            let saved = kept.map { $0.windows.compactMap { index[$0] } }
-            if !saved.isEmpty { state.columns[String(workspace)] = saved }
-            let stacked = kept.indices.filter { kept[$0].accordion }
-            if !stacked.isEmpty { accordions[String(workspace)] = stacked }
+        let count = workspaceCount
+        for (workspace, layout) in columns where workspace < count {
+            // A window stays in the columns of a workspace it left until that workspace is
+            // retiled (an app rule placed it elsewhere, it floats now): saved only where it is.
+            let saved = Self.savedColumns(layout, index: index) { id in
+                windows[id].map { $0.workspace == workspace && takesTile($0) } ?? false
+            }
+            if !saved.columns.isEmpty { state.columns[String(workspace)] = saved.columns }
+            if !saved.accordions.isEmpty { accordions[String(workspace)] = saved.accordions }
         }
         state.accordions = accordions.isEmpty ? nil : accordions
         state.accordionWorkspaces = accordionWorkspaces.isEmpty ? nil : accordionWorkspaces.sorted()
@@ -116,6 +131,22 @@ extension WindowManager {
         state.moved = Dictionary(uniqueKeysWithValues: homeOverride.map { (String($0.key), $0.value) })
         state.layouts = screenStates.mapValues { .init(layout: $0.layout.rawValue, ratio: Double($0.ratio)) }
         return state
+    }
+
+    /// A workspace's columns as saved: each column's windows as indices into the saved windows
+    /// (`index`), only those that `belong` there; a column left with none is dropped, and the
+    /// accordions are the indices of the columns kept.
+    static func savedColumns(_ layout: ColumnLayout, index: [CGWindowID: Int],
+                             belongs: (CGWindowID) -> Bool) -> (columns: [[Int]], accordions: [Int]) {
+        var columns: [[Int]] = []
+        var accordions: [Int] = []
+        for column in layout.columns {
+            let saved = column.windows.filter(belongs).compactMap { index[$0] }
+            guard !saved.isEmpty else { continue }
+            if column.accordion { accordions.append(columns.count) }
+            columns.append(saved)
+        }
+        return (columns, accordions)
     }
 
     /// Saves a moment after a change, when something besides titles really changed. Not while
@@ -146,10 +177,18 @@ extension WindowManager {
             moved[index] = state.windows.count
             state.windows.append(saved.windows[index])
         }
+        var accordions = state.accordions ?? [:]
         for (workspace, columns) in saved.columns {
-            let kept = columns.map { $0.compactMap { moved[$0] } }.filter { !$0.isEmpty }
-            if !kept.isEmpty { state.columns[workspace, default: []] += kept }
+            let stacked = Set(saved.accordions?[workspace] ?? [])
+            for (column, windows) in columns.enumerated() {
+                let kept = windows.compactMap { moved[$0] }
+                guard !kept.isEmpty else { continue }
+                // An accordion carried over stays one, at the place its column takes now.
+                if stacked.contains(column) { accordions[workspace, default: []].append(state.columns[workspace]?.count ?? 0) }
+                state.columns[workspace, default: []].append(kept)
+            }
         }
+        state.accordions = accordions.isEmpty ? nil : accordions
         return state
     }
 
