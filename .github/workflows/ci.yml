@@ -87,7 +87,7 @@ jobs:
       group: ci-screenshots
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: settings-screenshots
           path: settings
