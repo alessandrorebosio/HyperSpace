@@ -63,7 +63,7 @@ jobs:
           cp .github/ci/sample-config.json ~/.config/hyperspace/config.json
           HYPERSPACE_SNAPSHOT_SCREENCAPTURE=1 build/HyperSpace.app/Contents/MacOS/HyperSpace --render-settings "$RUNNER_TEMP/settings"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: settings-screenshots
