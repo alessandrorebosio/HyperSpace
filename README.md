@@ -1,5 +1,9 @@
 # HyperSpace
 
+[![CI](https://github.com/alessandrorebosio/HyperSpace/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/alessandrorebosio/HyperSpace/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-lightgrey)
+
 Keyboard mapper, mouse mapper and tiling window manager for macOS in a single menu bar app.
 Swift + AppKit, no dependencies, ~2 MB binary (stripped, arm64).
 
@@ -98,6 +102,10 @@ Key names: [Keyboard](docs/03-keyboard.md#key-names).
 - macOS Spaces are not created or managed: the windows of the visible Space on each display are tiled.
 
 Details in [docs/10](docs/10-permissions-troubleshooting-build.md#permissions).
+
+## Contributing
+
+[CONTRIBUTING](CONTRIBUTING.md) (constraints, workflow), [CHANGELOG](CHANGELOG.md), [SECURITY](SECURITY.md).
 
 ## License
 
